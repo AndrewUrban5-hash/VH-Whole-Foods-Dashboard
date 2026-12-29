@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .DS_Store
 ~$*
+# legacy single-file master - replaced by data/wfm/week_*.parquet
+VH_WFM_Item_Sales_Combined.csv

@@ -8,6 +8,13 @@ pip install -r requirements.txt
 streamlit run vh_dashboard.py
 ```
 
+## Data layout
+- `data/wfm/week_YYYY-MM-DD.parquet` - one file per week ending date (raw WFM
+  export columns, `Week Ending` stored as `MM/DD/YY` text).
+- `dim_*.csv` - store, broker and merchandiser lookups.
+
 ## Updating the data
-Replace `VH_WFM_Item_Sales_Combined.csv` (and any dim_*.csv that changed),
-commit, and push. The live app redeploys automatically.
+Add the new week's parquet file to `data/wfm/` and commit. The app fingerprints
+the data files on every run, so it picks up a new week on its own - no reboot.
+`VH_WFM_Item_Sales_Combined.csv` is the legacy single-file format; the app only
+reads it when `data/wfm/` is empty.

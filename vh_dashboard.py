@@ -26,7 +26,7 @@ st.markdown(f"""
 <style>
   [data-testid="stAppViewContainer"] {{ background-color:{C_LGRAY}; }}
   [data-testid="stHeader"] {{ background-color:{C_DARK}; height:0; }}
-  .block-container {{ padding:0 1.5rem 2rem; max-width:100%; }}
+  .block-container {{ padding:3rem 1.5rem 2rem; max-width:100%; }}
   div[data-testid="stVerticalBlock"] > div {{ gap:0.5rem; }}
 
   .vh-hdr {{ background:{C_DARK}; border-bottom:4px solid {C_YELLOW};
@@ -101,12 +101,42 @@ st.markdown(f"""
 </style>
 """, unsafe_allow_html=True)
 
+# ── RETAILER SWITCH ───────────────────────────────────────────────────────────
+# One site, one view per retailer. Whole Foods (weekly) is the code below; other
+# views live in their own modules and are only shown once their data exists.
+VIEWS = ["Whole Foods"]
+if (Path(__file__).parent / "data" / "spins" / "weekly.parquet").exists():
+    VIEWS.append("Sprouts / SPINS")
+if len(VIEWS) > 1:
+    view = st.segmented_control("Dashboard", VIEWS, default=VIEWS[0], key="view",
+                                label_visibility="collapsed")
+    if view == "Sprouts / SPINS":
+        import spins_view
+        spins_view.render()
+        st.stop()
+
 # ── DATA LOADING ──────────────────────────────────────────────────────────────
 DATA = Path(__file__).parent
+WFM_WEEKS  = DATA / "data" / "wfm"      # one parquet per week: week_YYYY-MM-DD.parquet
+LEGACY_CSV = DATA / "VH_WFM_Item_Sales_Combined.csv"
+DIM_FILES  = ["dim_stores.csv", "dim_broker_coverage.csv", "dim_basemaker_coverage.csv"]
 
-@st.cache_data(ttl=1800, show_spinner="Loading sales data…")
-def load_data():
-    sales  = pd.read_csv(DATA / "VH_WFM_Item_Sales_Combined.csv", encoding="utf-8-sig")
+def data_signature():
+    """Fingerprint of every data file. It changes the moment a new week lands in
+    the repo, which invalidates the cache - no manual reboot after a data push."""
+    files = sorted(WFM_WEEKS.glob("week_*.parquet")) or [LEGACY_CSV]
+    files = files + [DATA / f for f in DIM_FILES]
+    return tuple((f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in files)
+
+# cache_resource hands every rerun the same in-memory frame (cache_data would
+# re-copy ~230k rows on each interaction). Treat `sales` as read-only.
+@st.cache_resource(max_entries=1, show_spinner="Loading sales data…")
+def load_data(sig):
+    week_files = sorted(WFM_WEEKS.glob("week_*.parquet"))
+    if week_files:
+        sales = pd.concat([pd.read_parquet(f) for f in week_files], ignore_index=True)
+    else:
+        sales = pd.read_csv(LEGACY_CSV, encoding="utf-8-sig")
     stores = pd.read_csv(DATA / "dim_stores.csv", encoding="utf-8-sig")
     broker = pd.read_csv(DATA / "dim_broker_coverage.csv", encoding="utf-8-sig")
     bm     = pd.read_csv(DATA / "dim_basemaker_coverage.csv", encoding="utf-8-sig")
@@ -155,15 +185,46 @@ def load_data():
         {"Flatbreads": "Tortillas", "Salty Snacks": "Totopos"})
 
     # Distributor rollup from DC
-    west_dcs = {"aurora", "moreno", "gilroy", "rocklin", "ridgefield"}
-    sales["Distributor"] = sales["UNFI_DC"].fillna("").apply(
-        lambda x: "Rainforest/West" if any(w in str(x).lower() for w in west_dcs)
-                  else ("UNFI East" if x and x != "Unmapped" else "Unknown"))
+    dc = sales["UNFI_DC"].astype(str)
+    is_west = dc.str.lower().str.contains("aurora|moreno|gilroy|rocklin|ridgefield")
+    sales["Distributor"] = np.where(
+        is_west, "Rainforest/West",
+        np.where((dc != "") & (dc != "Unmapped"), "UNFI East", "Unknown"))
+
+    # Integer ids for store/item and store/item/week. Velocity denominators count
+    # distinct ids instead of re-grouping three text columns on every call.
+    sales = sales.reset_index(drop=True)
+    sales["_si"]  = sales.groupby(["Store Name", "Item Description"], sort=False).ngroup()
+    sales["_siw"] = sales.groupby(["Store Name", "Item Description", "Week Ending"],
+                                  sort=False).ngroup()
+
+    # Weeks since last recorded sale per store/item (all-string column for Arrow;
+    # pairs that never sold are absent here and become "OOS" after the merge)
+    max_wk = sales["Week Ending"].max()
+    last = (sales[sales["Unit Sales"] > 0]
+            .groupby(["Store Name", "Item Description"])["Week Ending"].max()
+            .reset_index())
+    n_wks = ((max_wk - last["Week Ending"]).dt.days / 7).round(0).astype(int)
+    last["Weeks Since Sale"] = n_wks.astype(str)
+    last["_stale"] = n_wks > 2
+    wks_since = last[["Store Name", "Item Description", "Weeks Since Sale", "_stale"]]
+
+    # Filter option lists (built once, not on every rerun)
+    def _uniq(col):
+        return sorted(sales[col].dropna().unique().tolist())
+    items_by_cat = {c: set(g.dropna().unique())
+                    for c, g in sales.groupby("Category")["Item Description"]}
+    opts = dict(
+        weeks=sorted(sales["Week Ending"].unique(), reverse=True),
+        months=sorted(sales["Month_Year"].unique(),
+                      key=lambda x: pd.to_datetime(x, format="%b %Y"), reverse=True),
+        cats=_uniq("Category"), regions=_uniq("Region"), dcs=_uniq("UNFI_DC"),
+        items=_uniq("Item Description"), items_by_cat=items_by_cat)
 
     open_store_count = int((stores["Status"] == "Open").sum())
-    return sales, broker, bm, open_store_count
+    return sales, broker, bm, open_store_count, wks_since, opts
 
-sales, broker_df, bm_df, OPEN_STORES = load_data()
+sales, broker_df, bm_df, OPEN_STORES, wks_since, OPTS = load_data(data_signature())
 
 @st.cache_data(ttl=300, show_spinner=False)
 def load_promo_calendar():
@@ -196,55 +257,34 @@ def load_promo_calendar():
 promo_cal = load_promo_calendar()
 
 # ── SHARED HELPERS ────────────────────────────────────────────────────────────
+def _vel(df, col):
+    """Total of `col` per selling store-SKU-week (rows where `col` > 0)."""
+    selling = df[col].to_numpy() > 0
+    if not selling.any():
+        return 0.0
+    denom = pd.unique(df["_siw"].to_numpy()[selling]).size
+    return df[col].sum() / denom
+
 def velocity(df):
     """Avg units per selling store-SKU-week (units/store/SKU/wk)."""
-    sell = df[df["Unit Sales"] > 0]
-    if sell.empty:
-        return 0.0
-    denom = sell.groupby(["Store Name", "Item Description", "Week Ending"]).size().shape[0]
-    return df["Unit Sales"].sum() / denom
+    return _vel(df, "Unit Sales")
 
 def dollar_velocity(df):
     """Avg $ per selling store-SKU-week."""
-    sell = df[df["Net Sales"] > 0]
-    if sell.empty:
-        return 0.0
-    denom = sell.groupby(["Store Name", "Item Description", "Week Ending"]).size().shape[0]
-    return df["Net Sales"].sum() / denom
+    return _vel(df, "Net Sales")
 
 def velocity_ly(df):
     """Prior-year unit velocity for the same weeks, from LY columns."""
-    sell = df[df["Unit Sales LY"] > 0]
-    if sell.empty:
-        return 0.0
-    denom = sell.groupby(["Store Name", "Item Description", "Week Ending"]).size().shape[0]
-    return df["Unit Sales LY"].sum() / denom
+    return _vel(df, "Unit Sales LY")
 
 def dollar_velocity_ly(df):
-    sell = df[df["Net Sales LY"] > 0]
-    if sell.empty:
-        return 0.0
-    denom = sell.groupby(["Store Name", "Item Description", "Week Ending"]).size().shape[0]
-    return df["Net Sales LY"].sum() / denom
+    return _vel(df, "Net Sales LY")
 
-@st.cache_data
-def weeks_since_sale(sales_df):
-    max_wk = sales_df["Week Ending"].max()
-    last = (sales_df[sales_df["Unit Sales"] > 0]
-            .groupby(["Store Name", "Item Description"])["Week Ending"].max()
-            .reset_index())
-    last["Weeks Since Sale"] = ((max_wk - last["Week Ending"]).dt.days / 7).round(0).astype(int)
-    return last[["Store Name", "Item Description", "Weeks Since Sale"]]
-
-wks_since = weeks_since_sale(sales)
-
-def is_stale(w):
-    if w == "OOS":
-        return True
-    try:
-        return float(w) > 2
-    except Exception:
-        return False
+def velocity_by(df, keys):
+    """velocity() for every group of `keys` in one pass (0.0 where nothing sold)."""
+    units = df.groupby(keys)["Unit Sales"].sum()
+    denom = df[df["Unit Sales"] > 0].groupby(keys)["_siw"].nunique()
+    return (units / denom.reindex(units.index)).fillna(0.0)
 
 def delta_class(v): return "kpi-pos" if v >= 0 else "kpi-neg"
 def arrow(v):       return "▲" if v >= 0 else "▼"
@@ -258,22 +298,15 @@ def render_filter_panel(container, prefix, show_comparison=False):
         week_opts = [pd.Timestamp(w).strftime("%m/%d/%y") for w in ALL_WEEKS]
         sel["weeks"] = st.multiselect("Week Ending", week_opts,
                                       default=week_opts[:4], key=f"{prefix}_weeks")
-        month_opts = sorted(sales["Month_Year"].unique(),
-                            key=lambda x: pd.to_datetime(x, format="%b %Y"), reverse=True)
-        sel["months"] = st.multiselect("Month / Year", month_opts, key=f"{prefix}_months")
-        sel["cat"] = st.multiselect(
-            "Category", sorted(sales["Category"].dropna().unique().tolist()),
-            key=f"{prefix}_cat")
-        sel["region"] = st.multiselect(
-            "Region", sorted(sales["Region"].dropna().unique().tolist()),
-            key=f"{prefix}_region")
-        sel["dc"] = st.multiselect(
-            "UNFI DC", sorted(sales["UNFI_DC"].dropna().unique().tolist()),
-            key=f"{prefix}_dc")
-        item_pool = sales if not sel["cat"] else sales[sales["Category"].isin(sel["cat"])]
-        sel["item"] = st.multiselect(
-            "Item", sorted(item_pool["Item Description"].dropna().unique().tolist()),
-            key=f"{prefix}_item")
+        sel["months"] = st.multiselect("Month / Year", OPTS["months"],
+                                       key=f"{prefix}_months")
+        sel["cat"] = st.multiselect("Category", OPTS["cats"], key=f"{prefix}_cat")
+        sel["region"] = st.multiselect("Region", OPTS["regions"], key=f"{prefix}_region")
+        sel["dc"] = st.multiselect("UNFI DC", OPTS["dcs"], key=f"{prefix}_dc")
+        item_opts = (OPTS["items"] if not sel["cat"] else
+                     sorted(set().union(*(OPTS["items_by_cat"].get(c, set())
+                                          for c in sel["cat"]))))
+        sel["item"] = st.multiselect("Item", item_opts, key=f"{prefix}_item")
         sel["merch"] = st.multiselect(
             "Merchandiser", ["Final Touch", "Basemakers", "Uncovered"],
             key=f"{prefix}_merch")
@@ -305,30 +338,27 @@ def render_filter_panel(container, prefix, show_comparison=False):
     return sel
 
 def apply_filters(df, sel, include_weeks=True):
-    d = df
+    """One combined mask instead of a chain of intermediate copies."""
+    mask = np.ones(len(df), dtype=bool)
+    def keep(col, values):
+        nonlocal mask
+        mask &= df[col].isin(values).to_numpy()
     if include_weeks:
         if sel["weeks"]:
-            d = d[d["Week Ending"].isin(pd.to_datetime(sel["weeks"], format="%m/%d/%y"))]
+            keep("Week Ending", pd.to_datetime(sel["weeks"], format="%m/%d/%y"))
         if sel["months"]:
-            d = d[d["Month_Year"].isin(sel["months"])]
-    if sel["cat"]:
-        d = d[d["Category"].isin(sel["cat"])]
-    if sel["region"]:
-        d = d[d["Region"].isin(sel["region"])]
-    if sel["dc"]:
-        d = d[d["UNFI_DC"].isin(sel["dc"])]
-    if sel["item"]:
-        d = d[d["Item Description"].isin(sel["item"])]
-    if sel["merch"]:
-        d = d[d["Merchandiser"].isin(sel["merch"])]
-    if sel["chan"]:
-        d = d[d["Channel Type"].isin(sel["chan"])]
+            keep("Month_Year", sel["months"])
+    for col, key in [("Category", "cat"), ("Region", "region"), ("UNFI_DC", "dc"),
+                     ("Item Description", "item"), ("Merchandiser", "merch"),
+                     ("Channel Type", "chan")]:
+        if sel[key]:
+            keep(col, sel[key])
     if sel.get("rack", "All") != "All":
-        d = d[d["Wire_Rack"] == sel["rack"]]
-    return d
+        keep("Wire_Rack", [sel["rack"]])
+    return df if mask.all() else df[mask]
 
 # ── HEADER ────────────────────────────────────────────────────────────────────
-ALL_WEEKS = sorted(sales["Week Ending"].unique(), reverse=True)
+ALL_WEEKS = OPTS["weeks"]
 latest_wk = pd.Timestamp(ALL_WEEKS[0]).strftime("%b %d, %Y")
 
 st.markdown(f"""
@@ -349,7 +379,8 @@ tab1, tab2, tab3 = st.tabs(["Performance Dashboard", "Broker Performance",
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — PERFORMANCE DASHBOARD
 # ══════════════════════════════════════════════════════════════════════════════
-with tab1:
+@st.fragment
+def render_performance_tab():
     main1, panel1 = st.columns([4, 1.15], gap="medium")
     sel1 = render_filter_panel(panel1, "perf", show_comparison=True)
     compare_mode = sel1["compare"]
@@ -515,14 +546,10 @@ with tab1:
                          Units_LY=("Unit Sales LY", "sum"), Dollars_LY=("Net Sales LY", "sum"))
                     .reset_index().sort_values("Week Ending"))
 
-        def wk_velocity(g):
-            sell = g[g["Unit Sales"] > 0]
-            if sell.empty:
-                return 0.0
-            denom = sell.groupby(["Store Name", "Item Description"]).size().shape[0]
-            return g["Unit Sales"].sum() / denom
-
-        vel_df = (filt.groupby("Week Ending").apply(wk_velocity)
+        # units per selling store/SKU, week by week
+        wk_units = filt.groupby("Week Ending")["Unit Sales"].sum()
+        wk_pairs = filt[filt["Unit Sales"] > 0].groupby("Week Ending")["_si"].nunique()
+        vel_df = ((wk_units / wk_pairs.reindex(wk_units.index)).fillna(0.0)
                   .reset_index(name="Velocity").sort_values("Week Ending"))
 
         c1, c2, c3 = st.columns(3)
@@ -554,16 +581,16 @@ with tab1:
         with c1:
             st.plotly_chart(bar_fig(chart_df, "Week Ending", "Units",
                                     "Units Sold by Week", C_YELLOW, ly_col="Units_LY"),
-                            use_container_width=True, config={"displayModeBar": False})
+                            width="stretch", config={"displayModeBar": False})
         with c2:
             st.plotly_chart(bar_fig(chart_df, "Week Ending", "Dollars",
                                     "Net Sales ($) by Week", C_DARK, prefix="$",
                                     ly_col="Dollars_LY"),
-                            use_container_width=True, config={"displayModeBar": False})
+                            width="stretch", config={"displayModeBar": False})
         with c3:
             st.plotly_chart(bar_fig(vel_df, "Week Ending", "Velocity",
                                     "Avg Unit Velocity by Week", C_GREEN),
-                            use_container_width=True, config={"displayModeBar": False})
+                            width="stretch", config={"displayModeBar": False})
 
         # ── STORE PERFORMANCE ─────────────────────────────────────────────────
         st.markdown('<div class="sec-hdr">Store Performance</div>', unsafe_allow_html=True)
@@ -574,9 +601,7 @@ with tab1:
                           Units_LY=("Unit Sales LY", "sum"), Dollars_LY=("Net Sales LY", "sum"))
                      .reset_index())
 
-        sell_counts = (filt[filt["Unit Sales"] > 0]
-                       .groupby(["Store Name", "Item Description", "Week Ending"])
-                       .size().reset_index()
+        sell_counts = (filt[filt["Unit Sales"] > 0].drop_duplicates("_siw")
                        .groupby(["Store Name", "Item Description"])
                        .size().reset_index(name="Selling_Wks"))
         pivot_raw = pivot_raw.merge(sell_counts, on=["Store Name", "Item Description"],
@@ -592,8 +617,8 @@ with tab1:
 
         pivot_raw = pivot_raw.merge(wks_since, on=["Store Name", "Item Description"],
                                     how="left")
-        pivot_raw["Weeks Since Sale"] = pivot_raw["Weeks Since Sale"].apply(
-            lambda x: "OOS" if pd.isna(x) else str(int(x)))  # all-string column (Arrow)
+        pivot_raw["_stale"] = pivot_raw["_stale"].isna() | pivot_raw["_stale"].eq(True)
+        pivot_raw["Weeks Since Sale"] = pivot_raw["Weeks Since Sale"].fillna("OOS")  # all-string column (Arrow)
         pivot_raw["OOS"] = pivot_raw["Units"] == 0
 
         store_summary = (pivot_raw.groupby(["Store Name", "Region", "State", "Merchandiser",
@@ -627,7 +652,7 @@ with tab1:
                 pivot_raw[pivot_raw["OOS"]]["Store Name"].unique())]
         if stale_only:
             disp = disp[disp["Store Name"].isin(
-                pivot_raw[pivot_raw["Weeks Since Sale"].apply(is_stale)]["Store Name"].unique())]
+                pivot_raw[pivot_raw["_stale"]]["Store Name"].unique())]
         disp = disp.sort_values("Dollars", ascending=False).reset_index(drop=True)
 
         oos_total = pivot_raw["OOS"].sum()
@@ -648,29 +673,28 @@ with tab1:
             store_tot["Row Type"] = "STORE"
             store_tot["Weeks Since Sale"] = ""
             store_tot["OOS"] = ""
-            item_rows = []
-            for store in disp["Store Name"]:
-                items = pivot_raw[pivot_raw["Store Name"] == store]
-                if oos_only:
-                    items = items[items["OOS"]]
-                if stale_only:
-                    items = items[items["Weeks Since Sale"].apply(is_stale)]
-                for _, ir in items.iterrows():
-                    item_rows.append({
-                        "Store Name": store, "Region": ir["Region"], "State": ir["State"],
-                        "Merchandiser": ir["Merchandiser"], "UNFI_DC": ir["UNFI_DC"],
-                        "Wire_Rack": ir["Wire_Rack"],
-                        "Item": "    " + ir["Item Description"],
-                        "Units": ir["Units"], "Units_LY": ir["PY Units"],
-                        "YoY %": ir["YoY %"], "Dollars": ir["Dollars"],
-                        "Avg Unit Vel.": ir["Avg Unit Vel."], "OOS Rate": None,
-                        "Weeks Since Sale": ir["Weeks Since Sale"],
-                        "OOS": "Yes" if ir["OOS"] else "", "Row Type": "ITEM"})
-            item_df = pd.DataFrame(item_rows) if item_rows else pd.DataFrame()
+            # item rows for every displayed store, in display order (one merge, no loops)
+            items = disp[["Store Name"]].merge(pivot_raw, on="Store Name", how="inner")
+            if oos_only:
+                items = items[items["OOS"]]
+            if stale_only:
+                items = items[items["_stale"]]
+            if len(items):
+                item_df = pd.DataFrame({
+                    "Store Name": items["Store Name"], "Region": items["Region"],
+                    "State": items["State"], "Merchandiser": items["Merchandiser"],
+                    "UNFI_DC": items["UNFI_DC"], "Wire_Rack": items["Wire_Rack"],
+                    "Item": "    " + items["Item Description"].astype(str),
+                    "Units": items["Units"], "Units_LY": items["PY Units"],
+                    "YoY %": items["YoY %"], "Dollars": items["Dollars"],
+                    "Avg Unit Vel.": items["Avg Unit Vel."], "OOS Rate": None,
+                    "Weeks Since Sale": items["Weeks Since Sale"],
+                    "OOS": np.where(items["OOS"], "Yes", ""), "Row Type": "ITEM"})
+            else:
+                item_df = pd.DataFrame()
             combined = pd.concat([store_tot, item_df], ignore_index=True)
-            combined["_sk"] = combined.apply(
-                lambda r: r["Store Name"] + ("0" if r["Row Type"] == "STORE"
-                                             else "1" + str(r["Item"])), axis=1)
+            combined["_sk"] = combined["Store Name"].astype(str) + np.where(
+                combined["Row Type"] == "STORE", "0", "1" + combined["Item"].astype(str))
             combined = combined.sort_values("_sk").drop("_sk", axis=1).reset_index(drop=True)
             combined["Net Sales ($)"] = combined["Dollars"].apply(
                 lambda x: f"${x:,.0f}" if isinstance(x, (int, float)) else "")
@@ -687,7 +711,7 @@ with tab1:
                 combined[["Item", "Region", "State", "UNFI_DC", "Wire_Rack", "Merchandiser", "Units",
                           "PY Units", "YoY %", "Net Sales ($)", "Avg Unit Vel.",
                           "Weeks Since Sale", "OOS", "OOS Rate"]],
-                use_container_width=True, height=520, hide_index=True,
+                width="stretch", height=520, hide_index=True,
                 column_config={
                     "Item": st.column_config.TextColumn("Store / Item", width=240),
                     "UNFI_DC": st.column_config.TextColumn("UNFI DC", width=130),
@@ -708,7 +732,7 @@ with tab1:
             st.dataframe(
                 sd[["Store Name", "Region", "State", "UNFI_DC", "Wire_Rack", "Merchandiser", "Units",
                     "PY Units", "YoY %", "Net Sales ($)", "Avg Unit Vel.", "OOS Rate"]],
-                use_container_width=True, height=480, hide_index=True,
+                width="stretch", height=480, hide_index=True,
                 column_config={
                     "UNFI_DC": st.column_config.TextColumn("UNFI DC", width=130),
                     "State": st.column_config.TextColumn("State", width=65),
@@ -716,10 +740,14 @@ with tab1:
                     "Avg Unit Vel.": st.column_config.TextColumn(
                         "Units/Store/SKU/Wk", width=130)})
 
+with tab1:
+    render_performance_tab()
+
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 2 — BROKER PERFORMANCE
 # ══════════════════════════════════════════════════════════════════════════════
-with tab2:
+@st.fragment
+def render_broker_tab():
     main2, panel2 = st.columns([4, 1.15], gap="medium")
     sel2 = render_filter_panel(panel2, "brok", show_comparison=True)
     b_compare = sel2["compare"]
@@ -791,14 +819,8 @@ with tab2:
 
         st.markdown('<div class="sec-hdr">Unit Velocity Trend by Merchandiser</div>',
                     unsafe_allow_html=True)
-        trend_rows = []
-        for merch in ["Final Touch", "Basemakers", "Uncovered"]:
-            ms = bfilt[bfilt["Merchandiser"] == merch]
-            for wk, grp in ms.groupby("Week Ending"):
-                trend_rows.append({"Week Ending": wk, "Merchandiser": merch,
-                                   "Velocity": velocity(grp)})
-        trend_df = pd.DataFrame(trend_rows).sort_values("Week Ending") \
-            if trend_rows else pd.DataFrame(columns=["Week Ending", "Merchandiser", "Velocity"])
+        trend_df = (velocity_by(bfilt, ["Merchandiser", "Week Ending"])
+                    .reset_index(name="Velocity").sort_values("Week Ending"))
 
         colors_map = {"Final Touch": C_YELLOW, "Basemakers": C_GREEN,
                       "Uncovered": C_MGRAY}
@@ -818,7 +840,7 @@ with tab2:
             legend=dict(font=dict(size=11), orientation="h", yanchor="bottom",
                         y=1.02, xanchor="left", x=0),
             bargap=0.2, bargroupgap=0.05)
-        st.plotly_chart(fig_t, use_container_width=True,
+        st.plotly_chart(fig_t, width="stretch",
                         config={"displayModeBar": False})
 
         st.markdown('<div class="sec-hdr">Store-Level Broker Detail</div>',
@@ -840,12 +862,12 @@ with tab2:
             (broker_item["Units"] / broker_item["Units_LY"] - 1) * 100, np.nan)
         broker_item = broker_item.merge(wks_since,
                                         on=["Store Name", "Item Description"], how="left")
-        broker_item["Weeks Since Sale"] = broker_item["Weeks Since Sale"].apply(
-            lambda x: "OOS" if pd.isna(x) else str(int(x)))  # all-string column (Arrow)
+        broker_item["_stale"] = broker_item["_stale"].isna() | broker_item["_stale"].eq(True)
+        broker_item["Weeks Since Sale"] = broker_item["Weeks Since Sale"].fillna("OOS")  # all-string column (Arrow)
         if b_oos_only:
             broker_item = broker_item[broker_item["OOS"]]
         if b_stale_only:
-            broker_item = broker_item[broker_item["Weeks Since Sale"].apply(is_stale)]
+            broker_item = broker_item[broker_item["_stale"]]
         broker_item = broker_item.sort_values(
             ["Store Name", "Item Description"]).reset_index(drop=True)
         broker_item["Net Sales ($)"] = broker_item["Dollars"].apply(lambda x: f"${x:,.0f}")
@@ -858,28 +880,28 @@ with tab2:
             broker_item[["Store Name", "Item Description", "Region", "State", "UNFI_DC",
                          "Merchandiser", "Units", "PY Units", "YoY %",
                          "Net Sales ($)", "Weeks Since Sale", "OOS"]],
-            use_container_width=True, height=420, hide_index=True,
+            width="stretch", height=420, hide_index=True,
             column_config={
                 "Item Description": st.column_config.TextColumn("Item", width=190),
                 "UNFI_DC": st.column_config.TextColumn("UNFI DC", width=125),
                 "Weeks Since Sale": st.column_config.TextColumn("Wks Since Sale",
                                                                 width=105)})
 
+with tab2:
+    render_broker_tab()
+
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 3 — PROMO COMPARISONS
 # ══════════════════════════════════════════════════════════════════════════════
-with tab3:
+@st.fragment
+def render_promo_tab():
     main3, panel3 = st.columns([4, 1.15], gap="medium")
 
     with panel3:
         st.markdown('<div class="filter-title">FILTERS — THIS PAGE</div>',
                     unsafe_allow_html=True)
-        p_region = st.multiselect(
-            "Region", sorted(sales["Region"].dropna().unique().tolist()),
-            key="promo_region")
-        p_dc = st.multiselect(
-            "UNFI DC", sorted(sales["UNFI_DC"].dropna().unique().tolist()),
-            key="promo_dc")
+        p_region = st.multiselect("Region", OPTS["regions"], key="promo_region")
+        p_dc = st.multiselect("UNFI DC", OPTS["dcs"], key="promo_dc")
         p_chan = st.multiselect("Channel", ["In-Store", "Online"], key="promo_chan")
         st.markdown("---")
         st.caption("Promo periods come from the shared **VH x WFM Promo Calendar** "
@@ -901,7 +923,7 @@ with tab3:
                        .reset_index().sort_values("Start", ascending=False))
             period_names = periods["Promo_Name"].tolist()
 
-            p_sales = sales.copy()
+            p_sales = sales   # filters below return new frames; never mutated
             if p_region:
                 p_sales = p_sales[p_sales["Region"].isin(p_region)]
             if p_dc:
@@ -970,10 +992,8 @@ with tab3:
                      .agg(**{f"Units {suffix}": ("Unit Sales", "sum"),
                              f"$ {suffix}": ("Net Sales", "sum")})
                      .reset_index())
-                vels = {}
-                for item, grp in d.groupby("Item Description"):
-                    vels[item] = velocity(grp)
-                g[f"Vel {suffix}"] = g["Item Description"].map(vels)
+                g[f"Vel {suffix}"] = g["Item Description"].map(
+                    velocity_by(d, "Item Description"))
                 g[f"Units/Wk {suffix}"] = g[f"Units {suffix}"] / n_wks
                 return g
 
@@ -1004,7 +1024,7 @@ with tab3:
                 show[["Item Description", "Units A", "Units B", "Unit Growth",
                       "Unit Growth %", "$ A", "$ B", "$ Growth", "$ Growth %",
                       "Vel A", "Vel B"]],
-                use_container_width=True, hide_index=True,
+                width="stretch", hide_index=True,
                 column_config={"Item Description":
                                st.column_config.TextColumn("Item", width=210)})
 
@@ -1043,8 +1063,11 @@ with tab3:
                         lambda x: f"{x:+.1f}%" if pd.notna(x) else "n/a")
                 st.caption(f"{lift_name}: {sL:%b %d} – {eL:%b %d, %Y} vs the 4 weeks "
                            "immediately prior. Vel = units/store/SKU/wk.")
-                st.dataframe(ls, use_container_width=True, hide_index=True,
+                st.dataframe(ls, width="stretch", hide_index=True,
                              column_config={"Item":
                                             st.column_config.TextColumn(width=210)})
             else:
                 st.info("No sales rows found in this promo window for the selected filters.")
+
+with tab3:
+    render_promo_tab()
