@@ -15,6 +15,7 @@ import streamlit as st
 C_YELLOW, C_DARK, C_GREEN, C_WHITE = "#F5C318", "#1A1A1A", "#2E6B2E", "#FFFFFF"
 C_MGRAY, C_RED = "#E0E0E0", "#C62828"
 C_BRAND = "#1E5631"    # deep brand green (frame and primary series)
+C_UP = "#15803D"       # "up" figures
 SKU_COLORS = ["#1E5631", "#1A1A1A", "#F5C318", "#6B7280", "#1D4ED8", "#B45309",
               "#7C3AED", "#0E7490", "#9CA3AF"]   # no red: red is reserved for declines
 
@@ -249,52 +250,69 @@ def render():
                     f'<b>{"up" if g_d >= 0 else "down"} {abs(g_d):.1f}%</b> vs a year ago over the '
                     f'latest {weeks} weeks, {driver} ({g_v:+.1f}% per selling store, '
                     f'{g_s:+.1f}% stores selling).</div>', unsafe_allow_html=True)
-            k1, k2, k3, k4 = st.columns(4)
-            k1.markdown(_card("Dollars", f"${dollars:,.0f}", _delta_html(_pct(dollars, dollars_ya)),
-                              f"${dollars_ya:,.0f} a year ago"), unsafe_allow_html=True)
-            k2.markdown(_card("Units", f"{units:,.0f}", _delta_html(_pct(units, units_ya)),
-                              f"{units_ya:,.0f} a year ago"), unsafe_allow_html=True)
-            k3.markdown(_card("Stores Selling", f"{n_stores:,}",
-                              _delta_html(_pct(n_stores, n_stores_ya)),
-                              f"{n_stores_ya:,} a year ago"), unsafe_allow_html=True)
-            k4.markdown(_card("$ / Store / Week", f"${dpsw:,.2f}",
-                              _delta_html(_pct(dpsw, dpsw_ya)),
-                              f"${dpsw_ya:,.2f} a year ago"), unsafe_allow_html=True)
+            # Scorecard: metrics down the side, every SPINS period across, selected one shaded
+            def _period(n):
+                ap = agg[agg["Weeks"] == n]
+                d, dy = ap["Dollars"].sum(), ap["Dollars_YA"].sum()
+                u, uy = ap["Units"].sum(), ap["Units_YA"].sum()
+                st_now = ap[ap["Dollars"] > 0]["Store"].nunique()
+                st_ya = ap[ap["Dollars_YA"] > 0]["Store"].nunique()
+                v = d / st_now / n if st_now else 0.0
+                vy = dy / st_ya / n if st_ya else 0.0
+                return dict(n=n, d=d, dy=dy, u=u, uy=uy, s=st_now, sy=st_ya, v=v, vy=vy,
+                            promo=ap["PromoDollars"].sum() / d * 100 if d else 0.0)
+            cols = [_period(n) for n in periods]
 
-            if not pd.isna(g_d) and not pd.isna(g_s):
-                st.markdown(
-                    f'<div class="broker-card" style="border-top-color:{C_BRAND};margin-top:16px">'
-                    f'<div class="broker-name">Where the change is coming from</div>'
-                    f'<div class="broker-row"><span class="broker-key">Dollars vs year ago</span>'
-                    f'<span class="broker-val">{g_d:+.1f}%</span></div>'
-                    f'<div class="broker-row"><span class="broker-key">From store count '
-                    f'({n_stores_ya:,} → {n_stores:,} stores selling)</span>'
-                    f'<span class="broker-val">{g_s:+.1f}%</span></div>'
-                    f'<div class="broker-row"><span class="broker-key">From dollars per '
-                    f'selling store</span><span class="broker-val">{g_v:+.1f}%</span></div>'
-                    f'<div class="broker-row" style="border:none"><span class="broker-key">'
-                    f'Dollars sold on promo this period</span>'
-                    f'<span class="broker-val">{promo_share:.1f}%</span></div></div>',
-                    unsafe_allow_html=True)
+            def _chg(cur, base):
+                p_ = _pct(cur, base)
+                if pd.isna(p_):
+                    return '<span style="color:#888">n/a</span>'
+                color = C_UP if p_ >= 0 else C_RED
+                return (f'<span style="color:{color};font-weight:600">'
+                        f'{"▲" if p_ >= 0 else "▼"} {abs(p_):.1f}%</span>')
+
+            def _row(label, fn, cls=""):
+                return (f'<tr class="{cls}"><td>{label}</td>' + "".join(
+                    f'<td class="{"sel" if c["n"] == weeks else ""}">{fn(c)}</td>'
+                    for c in cols) + "</tr>")
+
+            st.markdown(
+                '<table class="sc"><tr><th></th>' + "".join(
+                    f'<th class="{"sel" if c["n"] == weeks else ""}">Latest {c["n"]} wks</th>'
+                    for c in cols) + "</tr>"
+                + _row("Dollars", lambda c: f'<b>${c["d"]:,.0f}</b>', "v")
+                + _row("vs year ago", lambda c: _chg(c["d"], c["dy"]), "d")
+                + _row("Units", lambda c: f'<b>{c["u"]:,.0f}</b>', "v")
+                + _row("vs year ago", lambda c: _chg(c["u"], c["uy"]), "d")
+                + _row("Stores selling", lambda c: f'<b>{c["s"]:,}</b>', "v")
+                + _row("vs year ago", lambda c: _chg(c["s"], c["sy"]), "d")
+                + _row("$ / store / week", lambda c: f'<b>${c["v"]:,.2f}</b>', "v")
+                + _row("vs year ago", lambda c: _chg(c["v"], c["vy"]), "d")
+                + _row("Dollars sold on promo", lambda c: f'{c["promo"]:.1f}%')
+                + "</table>", unsafe_allow_html=True)
+            st.caption("The shaded column is the period selected in the filter; the rest of "
+                       "the page follows it.")
 
             st.markdown('<div class="sec-hdr">Needs Attention</div>', unsafe_allow_html=True)
             lost, decl = stores[stores["Lost"]], stores[stores["Declining"]]
             stale = stores[stores["No recent scan"]]
-            a1, a2, a3, a4 = st.columns(4)
-            a1.markdown(_action(len(lost), "Lost stores",
-                                f"${lost['Dollars_YA'].sum():,.0f} sold a year ago, $0 now", "bad"),
-                        unsafe_allow_html=True)
-            a2.markdown(_action(len(decl), "Declining stores",
-                                f"${-decl['$ chg'].sum():,.0f} below a year ago", "warn"),
-                        unsafe_allow_html=True)
-            a3.markdown(_action(len(stale), f"No scan in {STALE_WEEKS}+ weeks",
-                                f"${stale['Dollars'].sum() / weeks:,.0f} a week before they stopped"
-                                if len(stale) else "every selling store scanned recently", "warn"),
-                        unsafe_allow_html=True)
-            a4.markdown(_action(len(gaps), "Store / item gaps",
-                                f"across {gaps['Store'].nunique():,} stores" if len(gaps)
-                                else "every store sells every core item", "info"),
-                        unsafe_allow_html=True)
+            def _seg(count, label, detail, color):
+                return (f'<div><div class="s-lbl">{label}</div>'
+                        f'<div class="s-num" style="color:{color}">{count:,}</div>'
+                        f'<div class="s-sub">{detail}</div></div>')
+            st.markdown(
+                '<div class="strip">'
+                + _seg(len(lost), "Lost stores",
+                       f"${lost['Dollars_YA'].sum():,.0f} sold a year ago, $0 now", C_RED)
+                + _seg(len(decl), "Declining stores",
+                       f"${-decl['$ chg'].sum():,.0f} below a year ago", "#B45309")
+                + _seg(len(stale), f"No scan in {STALE_WEEKS}+ weeks",
+                       f"${stale['Dollars'].sum() / weeks:,.0f} a week before they stopped"
+                       if len(stale) else "every selling store scanned recently", "#B45309")
+                + _seg(len(gaps), "Store / item gaps",
+                       f"across {gaps['Store'].nunique():,} stores" if len(gaps)
+                       else "every store sells every core item", C_DARK)
+                + '</div>', unsafe_allow_html=True)
             st.caption("Store lists are in Store Performance (tick the matching box); "
                        "the gap list is in SKU Performance.")
 

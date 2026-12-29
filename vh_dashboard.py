@@ -49,9 +49,9 @@ st.markdown(f"""
                    letter-spacing:.6px; margin-bottom:10px;
                    border-left:3px solid {C_BRAND}; padding-left:8px; }}
 
-  .kpi-card {{ background:{C_WHITE}; border-radius:8px; padding:20px 16px;
-               border-top:4px solid {C_BRAND}; box-shadow:0 2px 6px rgba(0,0,0,.09);
-               height:100%; min-height:150px; text-align:center;
+  .kpi-card {{ background:{C_WHITE}; border-radius:4px; padding:20px 16px;
+               border:1px solid {C_MGRAY};
+               height:100%; min-height:130px; text-align:center;
                container-type:inline-size;
                display:flex; flex-direction:column; justify-content:center; }}
   .kpi-row  {{ background:{C_LGRAY}; border-radius:10px; padding:16px 12px; margin-bottom:1rem; }}
@@ -73,9 +73,36 @@ st.markdown(f"""
                white-space:nowrap; }}
   /* big numbers scale with the card so they never wrap mid-number */
   [data-testid="stWidgetLabel"] p {{ font-size:15px; }}
-  .takeaway {{ background:{C_WHITE}; border-left:5px solid {C_BRAND}; border-radius:6px;
-               padding:12px 16px; margin:0 0 12px; font-size:16px; color:{C_DARK};
-               line-height:1.45; box-shadow:0 1px 4px rgba(0,0,0,.06); }}
+  .takeaway {{ border-left:4px solid {C_BRAND}; padding:4px 0 4px 14px; margin:0 0 14px;
+               font-size:17px; color:{C_DARK}; line-height:1.45; }}
+  /* flat KPI strip: one band, thin dividers, no boxes */
+  .strip {{ display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); background:{C_WHITE};
+            border:1px solid {C_MGRAY}; border-radius:4px; padding:16px 0; margin:0 0 14px; }}
+  .strip > div {{ padding:0 22px; border-left:1px solid {C_MGRAY}; container-type:inline-size; }}
+  .strip > div:first-child {{ border-left:none; }}
+  .s-lbl {{ font-size:15px; font-weight:600; color:#555; margin-bottom:4px; }}
+  .s-num {{ font-size:clamp(20px, 13cqw, 30px); font-weight:800; color:{C_DARK}; line-height:1.2;
+            white-space:nowrap; }}
+  .s-sub {{ font-size:14px; color:#666; margin-top:4px; }}
+  .s-up  {{ font-size:14px; font-weight:600; color:{C_UP}; }}
+  .s-dn  {{ font-size:14px; font-weight:600; color:{C_RED}; }}
+  .s-pair {{ display:flex; align-items:baseline; gap:10px; margin:2px 0; }}
+  .s-pair .k {{ font-size:14px; color:#555; min-width:68px; }}
+  .s-pair .v {{ font-size:clamp(17px, 9cqw, 22px); font-weight:800; color:{C_DARK}; }}
+  .s-foot {{ font-size:14px; color:#555; border-top:1px solid {C_MGRAY}; margin-top:10px;
+             padding-top:8px; }}
+  /* scorecard table: metrics down the side, periods or groups across */
+  .sc {{ width:100%; border-collapse:collapse; background:{C_WHITE}; border:1px solid {C_MGRAY};
+         font-size:16px; margin:0 0 14px; }}
+  .sc th {{ text-align:right; font-weight:600; color:#555; font-size:14px; padding:10px 18px;
+            border-bottom:2px solid {C_DARK}; }}
+  .sc td {{ text-align:right; padding:9px 18px; border-bottom:1px solid {C_MGRAY}; color:{C_DARK}; }}
+  .sc th:first-child, .sc td:first-child {{ text-align:left; }}
+  .sc tr:last-child td {{ border-bottom:none; }}
+  .sc td.m {{ font-weight:700; }}
+  .sc tr.d td {{ font-size:14px; padding-top:2px; color:#666; }}
+  .sc tr.v td {{ border-bottom:none; padding-bottom:2px; }}
+  .sc .sel {{ background:#F1F6F2; }}
   .kv-lg    {{ font-size:clamp(20px, 16cqw, 32px); }}
   .kv-md    {{ font-size:clamp(15px, 11cqw, 24px); }}
   /* selected filter chips and the view switch in brand colors */
@@ -89,8 +116,8 @@ st.markdown(f"""
               border-bottom:3px solid {C_BRAND}; padding-bottom:8px;
               margin:0.6rem 0 0.75rem; text-align:center; }}
 
-  .broker-card {{ background:{C_WHITE}; border-radius:8px; padding:20px;
-                  border-top:4px solid {C_BRAND}; box-shadow:0 1px 4px rgba(0,0,0,.07); }}
+  .broker-card {{ background:{C_WHITE}; border-radius:4px; padding:20px;
+                  border:1px solid {C_MGRAY}; }}
   .broker-name {{ font-size:14px; font-weight:800; color:{C_DARK}; margin-bottom:14px;
                   text-transform:uppercase; letter-spacing:1px; }}
   .broker-row  {{ display:flex; justify-content:space-between;
@@ -497,43 +524,29 @@ def render_performance_tab():
             color = C_UP if d >= 0 else C_RED
             return f'<span style="color:{color};font-weight:600">{arrow(d)} {txt}</span>'
 
-        def _total_card(label, val, d, p, s_val, s_d, s_p, money):
+        def _d(d, txt):
+            return f'<span class="{"s-up" if d >= 0 else "s-dn"}">{arrow(d)} {txt}</span>'
+
+        def _total_seg(label, val, d, p, s_val, s_d, s_p, money):
             f_ = (lambda x: f"${x:,.0f}") if money else (lambda x: f"{x:,.0f}")
             unit = "" if money else " units"
             foot = "" if same_window else (
-                f'<div class="kpi-foot">Latest 4 wks: <b>{f_(s_val)}</b> '
-                f'{_chg(s_d, f"{abs(s_p):.1f}%")}</div>')
-            return f"""
-            <div class="kpi-card2">
-              <div class="kpi-lbl">{label}</div>
-              <div class="kpi-val kv-lg">{f_(val)}</div>
-              <div class="{delta_class(d)}">{arrow(d)} {f_(abs(d))}{unit} ({abs(p):.1f}%) {sel_cmp}</div>
-              <div class="kpi-blk-cmp">{sel_rng}</div>
-              {foot}
-            </div>"""
+                f'<div class="s-foot">Latest 4 wks: <b>{f_(s_val)}</b> '
+                f'{_d(s_d, f"{abs(s_p):.1f}%")}</div>')
+            return (f'<div><div class="s-lbl">{label}</div><div class="s-num">{f_(val)}</div>'
+                    f'<div>{_d(d, f"{f_(abs(d))}{unit} ({abs(p):.1f}%)")}</div>'
+                    f'<div class="s-sub">{sel_cmp}<br>{sel_rng}</div>{foot}</div>')
 
-        def _vel_card(label, unit_lbl, tort, tot, d_tort, d_tot, s_tort, s_tot, money):
+        def _vel_seg(label, unit_lbl, tort, tot, d_tort, d_tot, s_tort, s_tot, money):
             f_ = (lambda x: f"${x:,.2f}") if money else (lambda x: f"{x:.2f}")
             foot = "" if same_window else (
-                f'<div class="kpi-foot">Latest 4 wks: Tortillas <b>{f_(s_tort)}</b> · '
+                f'<div class="s-foot">Latest 4 wks: Tortillas <b>{f_(s_tort)}</b> · '
                 f'Totopos <b>{f_(s_tot)}</b></div>')
-            half = lambda name, v, d: f"""
-                <div style="text-align:center;flex:1">
-                  <div class="kpi-blk-lbl">{name}</div>
-                  <div class="kpi-val kv-md" style="margin:4px 0">{f_(v)}</div>
-                  <div class="{delta_class(d)}" style="margin-top:0">{arrow(d)} {f_(abs(d))}</div>
-                </div>"""
-            return f"""
-            <div class="kpi-card2">
-              <div class="kpi-lbl">{label}</div>
-              <div style="display:flex;justify-content:center;gap:12px">
-                {half("Tortillas", tort, d_tort)}
-                <div style="width:1px;background:#E0E0E0"></div>
-                {half("Totopos", tot, d_tot)}
-              </div>
-              <div class="kpi-blk-cmp">{sel_cmp} · {unit_lbl}</div>
-              {foot}
-            </div>"""
+            pair = lambda k, v, d: (f'<div class="s-pair"><span class="k">{k}</span>'
+                                    f'<span class="v">{f_(v)}</span>{_d(d, f_(abs(d)))}</div>')
+            return (f'<div><div class="s-lbl">{label}</div>{pair("Tortillas", tort, d_tort)}'
+                    f'{pair("Totopos", tot, d_tot)}'
+                    f'<div class="s-sub">{sel_cmp} · {unit_lbl}</div>{foot}</div>')
 
         st.markdown(f'<div class="sec-hdr">Key Metrics · {compare_mode} comparison</div>',
                     unsafe_allow_html=True)
@@ -544,20 +557,17 @@ def render_performance_tab():
             f'Tortilla velocity is {_dir(d_s_tort_u)} {abs(d_s_tort_u):.2f} and Totopos '
             f'{_dir(d_s_tot_u)} {abs(d_s_tot_u):.2f} units per store / SKU / week.</div>',
             unsafe_allow_html=True)
-        k1, k2, k3, k4 = st.columns(4)
-        _html = lambda h: " ".join(h.split())   # indented HTML would render as a code block
-        k1.markdown(_html(_total_card("Unit Sales", sel_units, d_lu, p_lu,
-                                      stat_units, d_su, p_su, False)), unsafe_allow_html=True)
-        k2.markdown(_html(_total_card("Net Sales", sel_sales, d_ls, p_ls,
-                                      stat_sales, d_ss, p_ss, True)), unsafe_allow_html=True)
-        k3.markdown(_html(_vel_card("Avg Unit Velocity", "units / store / SKU / week",
-                                    sel_tort_vel, sel_tot_vel, d_l_tort_u, d_l_tot_u,
-                                    stat_tort_vel, stat_tot_vel, False)),
-                    unsafe_allow_html=True)
-        k4.markdown(_html(_vel_card("Avg Dollar Velocity", "net $ / store / SKU / week",
-                                    sel_tort_dvel, sel_tot_dvel, d_l_tort_d, d_l_tot_d,
-                                    stat_tort_dvel, stat_tot_dvel, True)),
-                    unsafe_allow_html=True)
+        st.markdown(
+            '<div class="strip">'
+            + _total_seg("Unit sales", sel_units, d_lu, p_lu, stat_units, d_su, p_su, False)
+            + _total_seg("Net sales", sel_sales, d_ls, p_ls, stat_sales, d_ss, p_ss, True)
+            + _vel_seg("Avg unit velocity", "units / store / SKU / wk",
+                       sel_tort_vel, sel_tot_vel, d_l_tort_u, d_l_tot_u,
+                       stat_tort_vel, stat_tot_vel, False)
+            + _vel_seg("Avg dollar velocity", "net $ / store / SKU / wk",
+                       sel_tort_dvel, sel_tot_dvel, d_l_tort_d, d_l_tot_d,
+                       stat_tort_dvel, stat_tot_dvel, True)
+            + '</div>', unsafe_allow_html=True)
 
         # ── CHARTS — current vs comparison overlay ────────────────────────────
         st.markdown('<div class="sec-hdr">Trends Over Time · Last 4 Months</div>',
@@ -812,43 +822,37 @@ def render_broker_tab():
 
         cmp_short = "vs P4" if b_compare == "Prior Period" else "vs LY"
 
-        def broker_card(label, m, accent):
-            du_cls = "broker-trend-pos" if m["du"] >= 0 else "broker-trend-neg"
-            dd_cls = "broker-trend-pos" if m["dd"] >= 0 else "broker-trend-neg"
-            du_arr = "▲" if m["du"] >= 0 else "▼"
-            dd_arr = "▲" if m["dd"] >= 0 else "▼"
-            oos_cls = ("oos-badge" if m["oos_pct"] > 15
-                       else ("warn-badge" if m["oos_pct"] > 5 else "ok-badge"))
-            return f"""
-<div class="broker-card" style="border-top-color:{accent}">
-  <div class="broker-name">{label}</div>
-  <div class="broker-row"><span class="broker-key">Stores Covered</span>
-    <span class="broker-val">{m['stores']:,}</span></div>
-  <div class="broker-row"><span class="broker-key">4-Wk Units</span>
-    <span class="broker-val">{m['units']:,.0f}</span></div>
-  <div class="broker-row"><span class="broker-key">4-Wk Net Sales</span>
-    <span class="broker-val">${m['dollars']:,.0f}</span></div>
-  <div class="broker-row"><span class="broker-key">Units/Store/SKU/Wk</span>
-    <span class="broker-val">{m['vel_u']:.2f}
-      <span class="{du_cls}" style="font-size:13px">&nbsp;{du_arr}{abs(m['du']):.2f} {cmp_short}</span></span></div>
-  <div class="broker-row"><span class="broker-key">$/Store/SKU/Wk</span>
-    <span class="broker-val">${m['vel_d']:.2f}
-      <span class="{dd_cls}" style="font-size:13px">&nbsp;{dd_arr}${abs(m['dd']):.2f} {cmp_short}</span></span></div>
-  <div class="broker-row" style="border:none;padding-top:10px">
-    <span class="broker-key">OOS Rate</span>
-    <span class="{oos_cls}">{m['oos_pct']:.1f}% OOS</span></div>
-</div>"""
+        groups = [("Final Touch", "Final Touch"), ("Basemakers", "Basemakers"),
+                  ("Uncovered / Direct", "Uncovered")]
+        bm_ = [broker_metrics(key) for _, key in groups]
 
-        bc1, bc2, bc3 = st.columns(3)
-        with bc1:
-            st.markdown(broker_card("Final Touch", broker_metrics("Final Touch"),
-                                    C_YELLOW), unsafe_allow_html=True)
-        with bc2:
-            st.markdown(broker_card("Basemakers", broker_metrics("Basemakers"),
-                                    C_GREEN), unsafe_allow_html=True)
-        with bc3:
-            st.markdown(broker_card("Uncovered / Direct", broker_metrics("Uncovered"),
-                                    C_MGRAY), unsafe_allow_html=True)
+        def _bd(d, txt):
+            color = C_UP if d >= 0 else C_RED
+            return (f'<span style="color:{color};font-weight:600;font-size:14px">'
+                    f'{"▲" if d >= 0 else "▼"} {txt} {cmp_short}</span>')
+
+        def _brow(label, cells, cls=""):
+            return (f'<tr class="{cls}"><td>{label}</td>'
+                    + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+
+        vel_u_cells, vel_d_cells, oos_cells = [], [], []
+        for m in bm_:
+            du_txt, dd_txt = "{:.2f}".format(abs(m["du"])), "${:.2f}".format(abs(m["dd"]))
+            vel_u_cells.append("<b>{:.2f}</b>&nbsp; {}".format(m["vel_u"], _bd(m["du"], du_txt)))
+            vel_d_cells.append("<b>${:.2f}</b>&nbsp; {}".format(m["vel_d"], _bd(m["dd"], dd_txt)))
+            badge = ("oos-badge" if m["oos_pct"] > 15
+                     else ("warn-badge" if m["oos_pct"] > 5 else "ok-badge"))
+            oos_cells.append('<span class="{}">{:.1f}%</span>'.format(badge, m["oos_pct"]))
+        st.markdown(
+            '<table class="sc"><tr><th></th>'
+            + "".join(f"<th>{name}</th>" for name, _ in groups) + "</tr>"
+            + _brow("Stores covered", [f"<b>{m['stores']:,}</b>" for m in bm_])
+            + _brow("4-wk units", [f"<b>{m['units']:,.0f}</b>" for m in bm_])
+            + _brow("4-wk net sales", [f"<b>${m['dollars']:,.0f}</b>" for m in bm_])
+            + _brow("Units / store / SKU / wk", vel_u_cells)
+            + _brow("$ / store / SKU / wk", vel_d_cells)
+            + _brow("OOS rate", oos_cells)
+            + "</table>", unsafe_allow_html=True)
 
         st.markdown('<div class="sec-hdr">Unit Velocity Trend by Merchandiser</div>',
                     unsafe_allow_html=True)
