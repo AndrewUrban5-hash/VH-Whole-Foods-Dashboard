@@ -13,91 +13,112 @@ C_WHITE  = "#FFFFFF"
 C_LGRAY  = "#F7F7F7"
 C_MGRAY  = "#E0E0E0"
 C_RED    = "#C62828"
+C_BRAND  = "#1E5631"   # deep brand green: header, accents, selected states
+C_UP     = "#15803D"   # brighter green reserved for "up" figures
+C_SAGE   = "#7FA98A"   # soft green for secondary chart series
 
 PROMO_SHEET_CSV = ("https://docs.google.com/spreadsheets/d/"
                    "11JOMw6xMH1eC6w-MO4RkWvcxWj_BYbQlJylxnvuZbYM/export?format=csv&gid=0")
 
 # ── PAGE CONFIG ───────────────────────────────────────────────────────────────
-st.set_page_config(page_title="Vista Hermosa · WFM Dashboard",
+st.set_page_config(page_title="Vista Hermosa · Sales Dashboard",
                    layout="wide", initial_sidebar_state="collapsed")
 
 # ── CSS ───────────────────────────────────────────────────────────────────────
 st.markdown(f"""
 <style>
   [data-testid="stAppViewContainer"] {{ background-color:{C_LGRAY}; }}
-  [data-testid="stHeader"] {{ background-color:{C_DARK}; height:0; }}
-  .block-container {{ padding:3rem 1.5rem 2rem; max-width:100%; }}
+  [data-testid="stHeader"] {{ background:transparent; }}
+  .block-container {{ padding:2.6rem 1.5rem 2rem; max-width:100%; }}
   div[data-testid="stVerticalBlock"] > div {{ gap:0.5rem; }}
 
-  .vh-hdr {{ background:{C_DARK}; border-bottom:4px solid {C_YELLOW};
-    padding:16px 28px; margin:0 -1.5rem 1.25rem;
-    display:flex; align-items:center; justify-content:space-between; min-height:72px; }}
+  .vh-hdr {{ background:{C_BRAND}; border-bottom:4px solid {C_YELLOW};
+    padding:14px 28px; margin:0 -1.5rem 0.5rem;
+    display:flex; align-items:center; justify-content:space-between; min-height:64px; }}
   .vh-hdr-left  {{ display:flex; align-items:center; gap:18px; }}
   .vh-hdr-title {{ color:{C_WHITE}; font-size:22px; font-weight:800;
                    letter-spacing:2px; margin:0; line-height:1.1; }}
-  .vh-hdr-sub   {{ color:#00A862; font-size:13px; margin:4px 0 0;
+  .vh-hdr-sub   {{ color:#DCEFE0; font-size:14px; margin:4px 0 0;
                    letter-spacing:.5px; font-weight:600; }}
-  .vh-hdr-badge {{ background:{C_YELLOW}; color:{C_DARK}; font-size:12px;
+  .vh-hdr-badge {{ background:{C_YELLOW}; color:{C_DARK}; font-size:14px;
                    font-weight:700; padding:6px 14px; border-radius:4px; }}
 
   .filter-panel {{ background:{C_WHITE}; border:1px solid {C_MGRAY}; border-radius:8px;
                    padding:14px 14px 6px; }}
-  .filter-title {{ font-size:11px; font-weight:700; color:#666; text-transform:uppercase;
+  .filter-title {{ font-size:13px; font-weight:700; color:#666; text-transform:uppercase;
                    letter-spacing:.6px; margin-bottom:10px;
-                   border-left:3px solid {C_YELLOW}; padding-left:8px; }}
+                   border-left:3px solid {C_BRAND}; padding-left:8px; }}
 
   .kpi-card {{ background:{C_WHITE}; border-radius:8px; padding:20px 16px;
-               border-top:4px solid {C_YELLOW}; box-shadow:0 2px 6px rgba(0,0,0,.09);
-               height:100%; min-height:210px; text-align:center; overflow-wrap:anywhere;
+               border-top:4px solid {C_BRAND}; box-shadow:0 2px 6px rgba(0,0,0,.09);
+               height:100%; min-height:150px; text-align:center;
+               container-type:inline-size;
                display:flex; flex-direction:column; justify-content:center; }}
   .kpi-row  {{ background:{C_LGRAY}; border-radius:10px; padding:16px 12px; margin-bottom:1rem; }}
   .kpi-card2 {{ background:{C_WHITE}; border-radius:8px; padding:18px 14px;
-                border-top:4px solid {C_YELLOW}; box-shadow:0 2px 6px rgba(0,0,0,.09);
-                height:100%; min-height:330px; text-align:center; overflow-wrap:anywhere;
-                display:flex; flex-direction:column; justify-content:flex-start; }}
-  .kpi-blk-lbl {{ font-size:10px; font-weight:800; color:{C_DARK}; letter-spacing:.9px;
+                border-top:4px solid {C_BRAND}; box-shadow:0 2px 6px rgba(0,0,0,.09);
+                height:100%; min-height:205px; text-align:center;
+                container-type:inline-size;
+                display:flex; flex-direction:column; justify-content:center; }}
+  .kpi-blk-lbl {{ font-size:13px; font-weight:800; color:{C_DARK}; letter-spacing:.9px;
                   text-transform:uppercase; }}
-  .kpi-blk-sub {{ font-size:10px; color:#AAA; margin-bottom:8px; line-height:1.3; }}
-  .kpi-blk-cmp {{ font-size:11px; color:#999; margin-top:4px; }}
+  .kpi-blk-sub {{ font-size:13px; color:#666; margin-bottom:8px; line-height:1.3; }}
+  .kpi-blk-cmp {{ font-size:14px; color:#666; margin-top:8px; }}
+  .kpi-foot {{ font-size:14px; color:#555; border-top:1px solid {C_MGRAY};
+               margin-top:12px; padding-top:9px; }}
   .kpi-div  {{ height:1px; background:{C_MGRAY}; margin:14px 2px 12px; }}
-  .kpi-lbl  {{ font-size:12px; font-weight:700; color:#888; text-transform:uppercase;
-               letter-spacing:.5px; margin-bottom:8px; }}
-  .kpi-val  {{ font-size:36px; font-weight:800; color:{C_DARK}; line-height:1; }}
-  .kpi-sub  {{ font-size:13px; color:#999; margin-top:6px; }}
-  .kpi-pos  {{ font-size:14px; font-weight:600; color:{C_GREEN}; margin-top:6px; }}
+  .kpi-lbl  {{ font-size:14px; font-weight:700; color:#666; text-transform:uppercase;
+               letter-spacing:.5px; margin-bottom:10px; }}
+  .kpi-val  {{ font-size:36px; font-weight:800; color:{C_DARK}; line-height:1;
+               white-space:nowrap; }}
+  /* big numbers scale with the card so they never wrap mid-number */
+  [data-testid="stWidgetLabel"] p {{ font-size:15px; }}
+  .takeaway {{ background:{C_WHITE}; border-left:5px solid {C_BRAND}; border-radius:6px;
+               padding:12px 16px; margin:0 0 12px; font-size:16px; color:{C_DARK};
+               line-height:1.45; box-shadow:0 1px 4px rgba(0,0,0,.06); }}
+  .kv-lg    {{ font-size:clamp(20px, 16cqw, 32px); }}
+  .kv-md    {{ font-size:clamp(15px, 11cqw, 24px); }}
+  /* selected filter chips and the view switch in brand colors */
+  span[data-baseweb="tag"] {{ background-color:{C_BRAND} !important; color:{C_WHITE} !important; }}
+  span[data-baseweb="tag"] svg {{ fill:{C_WHITE} !important; }}
+  .kpi-sub  {{ font-size:15px; color:#555; margin-top:6px; }}
+  .kpi-pos  {{ font-size:14px; font-weight:600; color:{C_UP}; margin-top:6px; }}
   .kpi-neg  {{ font-size:14px; font-weight:600; color:{C_RED}; margin-top:6px; }}
 
   .sec-hdr {{ font-size:18px; font-weight:800; color:{C_DARK}; letter-spacing:.5px;
-              border-bottom:3px solid {C_YELLOW}; padding-bottom:8px;
-              margin:1.5rem 0 1rem; text-align:center; }}
+              border-bottom:3px solid {C_BRAND}; padding-bottom:8px;
+              margin:0.6rem 0 0.75rem; text-align:center; }}
 
   .broker-card {{ background:{C_WHITE}; border-radius:8px; padding:20px;
-                  border-top:4px solid {C_DARK}; box-shadow:0 1px 4px rgba(0,0,0,.07); }}
+                  border-top:4px solid {C_BRAND}; box-shadow:0 1px 4px rgba(0,0,0,.07); }}
   .broker-name {{ font-size:14px; font-weight:800; color:{C_DARK}; margin-bottom:14px;
                   text-transform:uppercase; letter-spacing:1px; }}
   .broker-row  {{ display:flex; justify-content:space-between;
                   border-bottom:1px solid {C_MGRAY}; padding:7px 0; }}
-  .broker-key  {{ font-size:12px; color:#666; }}
-  .broker-val  {{ font-size:12px; font-weight:700; color:{C_DARK}; }}
-  .broker-trend-pos {{ color:{C_GREEN}; font-weight:700; }}
+  .broker-key  {{ font-size:14px; color:#666; }}
+  .broker-val  {{ font-size:14px; font-weight:700; color:{C_DARK}; }}
+  .broker-trend-pos {{ color:{C_UP}; font-weight:700; }}
   .broker-trend-neg {{ color:{C_RED}; font-weight:700; }}
 
-  .stTabs [data-baseweb="tab-list"] {{ background:{C_DARK}; border-radius:6px 6px 0 0;
-                                       gap:2px; padding:4px 6px 0; }}
-  .stTabs [data-baseweb="tab"] {{ color:{C_WHITE}; border-radius:5px 5px 0 0;
-                                  font-size:13px; font-weight:600; padding:8px 20px; }}
-  .stTabs [aria-selected="true"] {{ background:{C_YELLOW} !important; color:{C_DARK} !important; }}
-  .stTabs [data-baseweb="tab-panel"] {{ background:{C_LGRAY}; border-radius:0 0 8px 8px;
-                                        padding:1rem 0 0; border:1px solid {C_MGRAY}; }}
+  /* tabs: plain text, selected one in brand green with an underline (no filled block) */
+  .stTabs [data-baseweb="tab-list"] {{ gap:1.75rem; border-bottom:1px solid {C_MGRAY}; }}
+  .stTabs button[role="tab"] {{ background:transparent !important; padding:10px 2px;
+                                 color:#555; }}
+  .stTabs button[role="tab"] p {{ font-size:17px !important; font-weight:600; }}
+  .stTabs button[role="tab"][aria-selected="true"] {{ color:{C_BRAND} !important; }}
+  .stTabs button[role="tab"][aria-selected="true"] p {{ color:{C_BRAND} !important;
+                                                         font-weight:800; }}
+  .stTabs [data-baseweb="tab-highlight"] {{ background-color:{C_BRAND} !important; height:3px; }}
+  .stTabs [data-baseweb="tab-panel"] {{ padding:0.75rem 0 0; }}
 
-  .oos-badge  {{ background:#FFEBEE; color:{C_RED}; font-size:10px;
-                 font-weight:700; padding:2px 6px; border-radius:4px; }}
-  .warn-badge {{ background:#FFF8E1; color:#F57F17; font-size:10px;
-                 font-weight:700; padding:2px 6px; border-radius:4px; }}
-  .ok-badge   {{ background:#E8F5E9; color:{C_GREEN}; font-size:10px;
-                 font-weight:700; padding:2px 6px; border-radius:4px; }}
-  .promo-badge {{ background:{C_YELLOW}; color:{C_DARK}; font-size:11px;
-                  font-weight:700; padding:3px 8px; border-radius:4px; }}
+  .oos-badge  {{ background:#FFEBEE; color:{C_RED}; font-size:14px;
+                 font-weight:700; padding:4px 9px; border-radius:4px; }}
+  .warn-badge {{ background:#FFF8E1; color:#F57F17; font-size:14px;
+                 font-weight:700; padding:4px 9px; border-radius:4px; }}
+  .ok-badge   {{ background:#E8F5E9; color:{C_GREEN}; font-size:14px;
+                 font-weight:700; padding:4px 9px; border-radius:4px; }}
+  .promo-badge {{ background:{C_YELLOW}; color:{C_DARK}; font-size:14px;
+                  font-weight:700; padding:4px 9px; border-radius:4px; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -319,13 +340,13 @@ def render_filter_panel(container, prefix, show_comparison=False):
             sel["compare"] = st.radio("Compare vs", ["Prior Period", "Prior Year"],
                                       key=f"{prefix}_compare", horizontal=False)
         st.markdown(
-            '<div style="font-size:11px;color:#888;font-style:italic;'
+            '<div style="font-size:14px;color:#555;font-style:italic;'
             'line-height:1.5;margin-top:14px">'
             '<b>How metrics are calculated:</b><br>'
-            'Each KPI card has two blocks. <b>Latest 4 Weeks</b> is fixed and '
-            'ignores the Week / Month filter. <b>Selected Period</b> follows '
-            'whatever Week Ending / Month you pick. All other filters (category, '
-            'region, DC, item, merchandiser, channel, rack) apply to both blocks.<br>'
+            'KPI cards follow the Week Ending / Month filter. When your selection '
+            'differs from the latest 4 weeks, each card also shows the fixed '
+            '<b>Latest 4 wks</b> figure on a line underneath. All other filters '
+            '(category, region, DC, item, merchandiser, channel, rack) apply to both.<br>'
             'OOS Rate = % of store/item combinations with 0 units sold in the '
             'selected period.<br>'
             'Weeks Since Sale = weeks since the last recorded unit sale for that '
@@ -467,97 +488,105 @@ def render_performance_tab():
             sel_rng = "no weeks match the filter"
         stat_rng = f"{cur4_wks[-1]:%m/%d/%y} – {cur4_wks[0]:%m/%d/%y} · fixed"
 
-        # ── Card block builders ──────────────────────────────────────────────
-        def _blk_total(tag, rng, val, d, p, cmp_lbl, money):
-            v  = f"${val:,.0f}" if money else f"{val:,.0f}"
-            dv = f"${abs(d):,.0f}" if money else f"{abs(d):,.0f} units"
-            return f"""
-              <div class="kpi-blk-lbl">{tag}</div>
-              <div class="kpi-blk-sub">{rng}</div>
-              <div class="kpi-val" style="font-size:32px">{v}</div>
-              <div class="{delta_class(d)}">{arrow(d)} {dv} ({abs(p):.1f}%) {cmp_lbl}</div>"""
+        # ── KPI cards ─────────────────────────────────────────────────────────
+        # One read per card: the selected period, big. The fixed latest-4-weeks
+        # figure only appears (as one footer line) when the selection differs from it.
+        same_window = (set(pd.to_datetime(vsel_weeks)) == set(pd.to_datetime(cur4_wks)))
 
-        def _blk_vel(tag, rng, tort, tot, d_tort, d_tot, cmp_lbl, money):
-            f_ = (lambda x: f"${x:,.2f}") if money else (lambda x: f"{x:.2f}")
+        def _chg(d, txt):
+            color = C_UP if d >= 0 else C_RED
+            return f'<span style="color:{color};font-weight:600">{arrow(d)} {txt}</span>'
+
+        def _total_card(label, val, d, p, s_val, s_d, s_p, money):
+            f_ = (lambda x: f"${x:,.0f}") if money else (lambda x: f"{x:,.0f}")
+            unit = "" if money else " units"
+            foot = "" if same_window else (
+                f'<div class="kpi-foot">Latest 4 wks: <b>{f_(s_val)}</b> '
+                f'{_chg(s_d, f"{abs(s_p):.1f}%")}</div>')
             return f"""
-              <div class="kpi-blk-lbl">{tag}</div>
-              <div class="kpi-blk-sub">{rng}</div>
-              <div style="display:flex;justify-content:center;gap:12px;margin:2px 0">
+            <div class="kpi-card2">
+              <div class="kpi-lbl">{label}</div>
+              <div class="kpi-val kv-lg">{f_(val)}</div>
+              <div class="{delta_class(d)}">{arrow(d)} {f_(abs(d))}{unit} ({abs(p):.1f}%) {sel_cmp}</div>
+              <div class="kpi-blk-cmp">{sel_rng}</div>
+              {foot}
+            </div>"""
+
+        def _vel_card(label, unit_lbl, tort, tot, d_tort, d_tot, s_tort, s_tot, money):
+            f_ = (lambda x: f"${x:,.2f}") if money else (lambda x: f"{x:.2f}")
+            foot = "" if same_window else (
+                f'<div class="kpi-foot">Latest 4 wks: Tortillas <b>{f_(s_tort)}</b> · '
+                f'Totopos <b>{f_(s_tot)}</b></div>')
+            half = lambda name, v, d: f"""
                 <div style="text-align:center;flex:1">
-                  <div style="font-size:10px;color:#888;font-weight:700">TORTILLAS</div>
-                  <div class="kpi-val" style="font-size:24px">{f_(tort)}</div>
-                  <div class="{delta_class(d_tort)}" style="font-size:12px;margin-top:3px">{arrow(d_tort)} {f_(abs(d_tort))}</div>
-                </div>
+                  <div class="kpi-blk-lbl">{name}</div>
+                  <div class="kpi-val kv-md" style="margin:4px 0">{f_(v)}</div>
+                  <div class="{delta_class(d)}" style="margin-top:0">{arrow(d)} {f_(abs(d))}</div>
+                </div>"""
+            return f"""
+            <div class="kpi-card2">
+              <div class="kpi-lbl">{label}</div>
+              <div style="display:flex;justify-content:center;gap:12px">
+                {half("Tortillas", tort, d_tort)}
                 <div style="width:1px;background:#E0E0E0"></div>
-                <div style="text-align:center;flex:1">
-                  <div style="font-size:10px;color:#888;font-weight:700">TOTOPOS</div>
-                  <div class="kpi-val" style="font-size:24px">{f_(tot)}</div>
-                  <div class="{delta_class(d_tot)}" style="font-size:12px;margin-top:3px">{arrow(d_tot)} {f_(abs(d_tot))}</div>
-                </div>
+                {half("Totopos", tot, d_tot)}
               </div>
-              <div class="kpi-blk-cmp">{cmp_lbl}</div>"""
+              <div class="kpi-blk-cmp">{sel_cmp} · {unit_lbl}</div>
+              {foot}
+            </div>"""
 
         st.markdown(f'<div class="sec-hdr">Key Metrics · {compare_mode} comparison</div>',
                     unsafe_allow_html=True)
-        st.markdown('<div class="kpi-row">', unsafe_allow_html=True)
+        _dir = lambda v: "up" if v >= 0 else "down"
+        st.markdown(
+            f'<div class="takeaway">Latest 4 weeks: net sales are <b>{_dir(d_ss)} '
+            f'{abs(p_ss):.1f}%</b> and units <b>{_dir(d_su)} {abs(p_su):.1f}%</b> {stat_cmp}. '
+            f'Tortilla velocity is {_dir(d_s_tort_u)} {abs(d_s_tort_u):.2f} and Totopos '
+            f'{_dir(d_s_tot_u)} {abs(d_s_tot_u):.2f} units per store / SKU / week.</div>',
+            unsafe_allow_html=True)
         k1, k2, k3, k4 = st.columns(4)
-
-        with k1:
-            st.markdown(f"""
-            <div class="kpi-card2">
-              <div class="kpi-lbl">Unit Sales</div>
-              {_blk_total("Latest 4 Weeks", stat_rng, stat_units, d_su, p_su, stat_cmp, False)}
-              <div class="kpi-div"></div>
-              {_blk_total("Selected Period", sel_rng, sel_units, d_lu, p_lu, sel_cmp, False)}
-            </div>""", unsafe_allow_html=True)
-        with k2:
-            st.markdown(f"""
-            <div class="kpi-card2">
-              <div class="kpi-lbl">Net Sales</div>
-              {_blk_total("Latest 4 Weeks", stat_rng, stat_sales, d_ss, p_ss, stat_cmp, True)}
-              <div class="kpi-div"></div>
-              {_blk_total("Selected Period", sel_rng, sel_sales, d_ls, p_ls, sel_cmp, True)}
-            </div>""", unsafe_allow_html=True)
-        with k3:
-            st.markdown(f"""
-            <div class="kpi-card2">
-              <div class="kpi-lbl">Avg Unit Velocity</div>
-              {_blk_vel("Latest 4 Weeks", stat_rng, stat_tort_vel, stat_tot_vel, d_s_tort_u, d_s_tot_u, stat_cmp, False)}
-              <div class="kpi-div"></div>
-              {_blk_vel("Selected Period", sel_rng, sel_tort_vel, sel_tot_vel, d_l_tort_u, d_l_tot_u, sel_cmp, False)}
-              <div class="kpi-sub" style="font-size:11px">units / store / SKU / week</div>
-            </div>""", unsafe_allow_html=True)
-        with k4:
-            st.markdown(f"""
-            <div class="kpi-card2">
-              <div class="kpi-lbl">Avg Dollar Velocity</div>
-              {_blk_vel("Latest 4 Weeks", stat_rng, stat_tort_dvel, stat_tot_dvel, d_s_tort_d, d_s_tot_d, stat_cmp, True)}
-              <div class="kpi-div"></div>
-              {_blk_vel("Selected Period", sel_rng, sel_tort_dvel, sel_tot_dvel, d_l_tort_d, d_l_tot_d, sel_cmp, True)}
-              <div class="kpi-sub" style="font-size:11px">net $ / store / SKU / week</div>
-            </div>""", unsafe_allow_html=True)
-        st.markdown('</div>', unsafe_allow_html=True)
+        _html = lambda h: " ".join(h.split())   # indented HTML would render as a code block
+        k1.markdown(_html(_total_card("Unit Sales", sel_units, d_lu, p_lu,
+                                      stat_units, d_su, p_su, False)), unsafe_allow_html=True)
+        k2.markdown(_html(_total_card("Net Sales", sel_sales, d_ls, p_ls,
+                                      stat_sales, d_ss, p_ss, True)), unsafe_allow_html=True)
+        k3.markdown(_html(_vel_card("Avg Unit Velocity", "units / store / SKU / week",
+                                    sel_tort_vel, sel_tot_vel, d_l_tort_u, d_l_tot_u,
+                                    stat_tort_vel, stat_tot_vel, False)),
+                    unsafe_allow_html=True)
+        k4.markdown(_html(_vel_card("Avg Dollar Velocity", "net $ / store / SKU / week",
+                                    sel_tort_dvel, sel_tot_dvel, d_l_tort_d, d_l_tot_d,
+                                    stat_tort_dvel, stat_tot_dvel, True)),
+                    unsafe_allow_html=True)
 
         # ── CHARTS — current vs comparison overlay ────────────────────────────
-        st.markdown('<div class="sec-hdr">Trends Over Time</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sec-hdr">Trends Over Time · Last 4 Months</div>',
+                    unsafe_allow_html=True)
 
-        chart_df = (filt.groupby("Week Ending")
+        # Trend charts always show the last 4 months, whatever weeks are selected;
+        # the selected weeks are drawn in full color and the rest in a lighter tint.
+        trend_start = pd.Timestamp(ALL_WEEKS[0]) - pd.DateOffset(months=4)
+        trend = nfilt[nfilt["Week Ending"] > trend_start]
+        sel_week_set = set(pd.to_datetime(vsel_weeks))
+        chart_df = (trend.groupby("Week Ending")
                     .agg(Units=("Unit Sales", "sum"), Dollars=("Net Sales", "sum"),
                          Units_LY=("Unit Sales LY", "sum"), Dollars_LY=("Net Sales LY", "sum"))
                     .reset_index().sort_values("Week Ending"))
 
         # units per selling store/SKU, week by week
-        wk_units = filt.groupby("Week Ending")["Unit Sales"].sum()
-        wk_pairs = filt[filt["Unit Sales"] > 0].groupby("Week Ending")["_si"].nunique()
+        wk_units = trend.groupby("Week Ending")["Unit Sales"].sum()
+        wk_pairs = trend[trend["Unit Sales"] > 0].groupby("Week Ending")["_si"].nunique()
         vel_df = ((wk_units / wk_pairs.reindex(wk_units.index)).fillna(0.0)
                   .reset_index(name="Velocity").sort_values("Week Ending"))
 
         c1, c2, c3 = st.columns(3)
 
-        def bar_fig(df, x, y, title, color, prefix="", ly_col=None):
+        def bar_fig(df, x, y, title, color, tint, prefix="", ly_col=None):
             fig = go.Figure()
             fig.add_trace(go.Bar(
-                x=df[x], y=df[y], name="This Year", marker_color=color,
+                x=df[x], y=df[y], name="This Year",
+                marker_color=[color if pd.Timestamp(w) in sel_week_set else tint
+                              for w in df[x]],
                 hovertemplate=f"<b>%{{x|%b %d}}</b><br>{prefix}%{{y:,.0f}}<extra></extra>"))
             if ly_col is not None and compare_mode == "Prior Year":
                 fig.add_trace(go.Scatter(
@@ -570,27 +599,31 @@ def render_performance_tab():
                 plot_bgcolor=C_WHITE, paper_bgcolor=C_WHITE,
                 margin=dict(l=0, r=0, t=42, b=0), height=230,
                 xaxis=dict(showgrid=False, tickformat="%b %d", tickangle=-35,
-                           tickfont=dict(size=12)),
+                           tickfont=dict(size=13)),
                 yaxis=dict(showgrid=False,
                            tickformat=("$,.0f" if prefix == "$" else ",.0f"),
-                           tickfont=dict(size=12)),
+                           tickfont=dict(size=13)),
                 bargap=0.25, showlegend=(ly_col is not None and compare_mode == "Prior Year"),
-                legend=dict(orientation="h", y=1.15, x=0, font=dict(size=10)))
+                legend=dict(orientation="h", y=1.15, x=0, font=dict(size=13)))
             return fig
 
         with c1:
             st.plotly_chart(bar_fig(chart_df, "Week Ending", "Units",
-                                    "Units Sold by Week", C_YELLOW, ly_col="Units_LY"),
+                                    "Units Sold by Week", C_BRAND, "#A9C5B1",
+                                    ly_col="Units_LY"),
                             width="stretch", config={"displayModeBar": False})
         with c2:
             st.plotly_chart(bar_fig(chart_df, "Week Ending", "Dollars",
-                                    "Net Sales ($) by Week", C_DARK, prefix="$",
+                                    "Net Sales ($) by Week", C_DARK, "#BDBDBD", prefix="$",
                                     ly_col="Dollars_LY"),
                             width="stretch", config={"displayModeBar": False})
         with c3:
             st.plotly_chart(bar_fig(vel_df, "Week Ending", "Velocity",
-                                    "Avg Unit Velocity by Week", C_GREEN),
+                                    "Avg Unit Velocity by Week", "#4E8A62", "#C9DDCF"),
                             width="stretch", config={"displayModeBar": False})
+
+        st.caption("Always the last 4 months. Darker bars are the weeks selected in the "
+                   "Week Ending / Month filter; every other filter applies to all bars.")
 
         # ── STORE PERFORMANCE ─────────────────────────────────────────────────
         st.markdown('<div class="sec-hdr">Store Performance</div>', unsafe_allow_html=True)
@@ -797,10 +830,10 @@ def render_broker_tab():
     <span class="broker-val">${m['dollars']:,.0f}</span></div>
   <div class="broker-row"><span class="broker-key">Units/Store/SKU/Wk</span>
     <span class="broker-val">{m['vel_u']:.2f}
-      <span class="{du_cls}" style="font-size:11px">&nbsp;{du_arr}{abs(m['du']):.2f} {cmp_short}</span></span></div>
+      <span class="{du_cls}" style="font-size:13px">&nbsp;{du_arr}{abs(m['du']):.2f} {cmp_short}</span></span></div>
   <div class="broker-row"><span class="broker-key">$/Store/SKU/Wk</span>
     <span class="broker-val">${m['vel_d']:.2f}
-      <span class="{dd_cls}" style="font-size:11px">&nbsp;{dd_arr}${abs(m['dd']):.2f} {cmp_short}</span></span></div>
+      <span class="{dd_cls}" style="font-size:13px">&nbsp;{dd_arr}${abs(m['dd']):.2f} {cmp_short}</span></span></div>
   <div class="broker-row" style="border:none;padding-top:10px">
     <span class="broker-key">OOS Rate</span>
     <span class="{oos_cls}">{m['oos_pct']:.1f}% OOS</span></div>
@@ -835,9 +868,9 @@ def render_broker_tab():
             barmode="group", plot_bgcolor=C_WHITE, paper_bgcolor=C_WHITE,
             margin=dict(l=0, r=0, t=10, b=0), height=260,
             xaxis=dict(showgrid=False, tickformat="%b %d", tickangle=-35,
-                       tickfont=dict(size=12)),
-            yaxis=dict(showgrid=False, tickfont=dict(size=12)),
-            legend=dict(font=dict(size=11), orientation="h", yanchor="bottom",
+                       tickfont=dict(size=13)),
+            yaxis=dict(showgrid=False, tickfont=dict(size=13)),
+            legend=dict(font=dict(size=13), orientation="h", yanchor="bottom",
                         y=1.02, xanchor="left", x=0),
             bargap=0.2, bargroupgap=0.05)
         st.plotly_chart(fig_t, width="stretch",
@@ -970,11 +1003,11 @@ def render_promo_tab():
                       <div class="kpi-sub">{s:%b %d} – {e:%b %d, %Y} · {n_wks} wks in data</div>
                       <div style="display:flex;gap:26px;margin-top:12px">
                         <div><div class="kpi-sub">UNITS</div>
-                             <div class="kpi-val" style="font-size:26px">{units:,.0f}</div></div>
+                             <div class="kpi-val kv-md">{units:,.0f}</div></div>
                         <div><div class="kpi-sub">NET SALES</div>
-                             <div class="kpi-val" style="font-size:26px">${dollars:,.0f}</div></div>
+                             <div class="kpi-val kv-md">${dollars:,.0f}</div></div>
                         <div><div class="kpi-sub">U/STORE/SKU/WK</div>
-                             <div class="kpi-val" style="font-size:26px">{vel:.2f}</div></div>
+                             <div class="kpi-val kv-md">{vel:.2f}</div></div>
                       </div>
                     </div>""", unsafe_allow_html=True)
                     return name, d, n_wks

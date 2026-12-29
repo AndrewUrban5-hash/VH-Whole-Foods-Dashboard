@@ -14,8 +14,9 @@ import streamlit as st
 
 C_YELLOW, C_DARK, C_GREEN, C_WHITE = "#F5C318", "#1A1A1A", "#2E6B2E", "#FFFFFF"
 C_MGRAY, C_RED = "#E0E0E0", "#C62828"
-SKU_COLORS = ["#1A1A1A", "#F5C318", "#2E6B2E", "#C62828", "#6B7280", "#1D4ED8",
-              "#B45309", "#7C3AED", "#0E7490"]
+C_BRAND = "#1E5631"    # deep brand green (frame and primary series)
+SKU_COLORS = ["#1E5631", "#1A1A1A", "#F5C318", "#6B7280", "#1D4ED8", "#B45309",
+              "#7C3AED", "#0E7490", "#9CA3AF"]   # no red: red is reserved for declines
 
 SPINS_DIR = Path(__file__).parent / "data" / "spins"
 PROMO_SHARE = 0.25      # a SKU-week counts as a promo week when >= 25% of units sold on promo
@@ -63,9 +64,19 @@ def _delta_html(p, suffix="vs year ago"):
 def _card(label, value, delta_html, sub=""):
     return f"""<div class="kpi-card">
       <div class="kpi-lbl">{label}</div>
-      <div class="kpi-val" style="font-size:32px">{value}</div>
+      <div class="kpi-val kv-lg">{value}</div>
       {delta_html}
-      <div class="kpi-sub" style="font-size:11px">{sub}</div></div>"""
+      <div class="kpi-sub">{sub}</div></div>"""
+
+
+def _action(count, label, detail, tone):
+    """One 'needs attention' tile: a count, what it is, and the dollars behind it."""
+    color = {"bad": C_RED, "warn": "#B45309", "info": C_BRAND}[tone]
+    return (f'<div class="broker-card" style="border-top-color:{color};padding:14px 16px;'
+            f'text-align:center;min-height:118px">'
+            f'<div class="kpi-val kv-md" style="color:{color}">{count:,}</div>'
+            f'<div class="kpi-lbl" style="margin:6px 0 4px">{label}</div>'
+            f'<div class="kpi-sub" style="margin-top:0">{detail}</div></div>')
 
 
 def _layout(fig, height=250, money=False, legend=False, title=None):
@@ -74,11 +85,11 @@ def _layout(fig, height=250, money=False, legend=False, title=None):
                if title else None),
         plot_bgcolor=C_WHITE, paper_bgcolor=C_WHITE, height=height,
         margin=dict(l=0, r=0, t=42 if title else 10, b=0),
-        xaxis=dict(showgrid=False, tickformat="%b %d", tickangle=-35, tickfont=dict(size=12)),
+        xaxis=dict(showgrid=False, tickformat="%b %d", tickangle=-35, tickfont=dict(size=13)),
         yaxis=dict(showgrid=False, tickformat="$,.0f" if money else ",.0f",
-                   tickfont=dict(size=12)),
+                   tickfont=dict(size=13)),
         showlegend=legend, bargap=0.25,
-        legend=dict(orientation="h", y=1.12, x=0, font=dict(size=11)))
+        legend=dict(orientation="h", y=1.12, x=0, font=dict(size=13)))
     return fig
 
 
@@ -143,7 +154,7 @@ def render():
         sel["state"] = st.multiselect("State", sorted(st_pool["State"].unique()),
                                       key="sp_state")
         st.markdown(
-            '<div style="font-size:11px;color:#888;font-style:italic;line-height:1.5;'
+            '<div style="font-size:14px;color:#555;font-style:italic;line-height:1.5;'
             'margin-top:14px"><b>How metrics are calculated:</b><br>'
             'Source is SPINS store-level data, refreshed monthly. Period totals and '
             'year-ago comparisons come from the SPINS aggregated file; weekly charts '
@@ -199,6 +210,7 @@ def render():
         ).fillna(0).astype(int)
         stores["vs YA %"] = np.where(stores["Dollars_YA"] > 0,
                                      (stores["Dollars"] / stores["Dollars_YA"] - 1) * 100, np.nan)
+        stores["$ chg"] = stores["Dollars"] - stores["Dollars_YA"]
         stores["$/wk"] = stores["Dollars"] / weeks
         since = ((latest - stores["Store"].map(last_scan)).dt.days / 7)
         stores["_since"] = since.fillna(n_hist)
@@ -222,13 +234,21 @@ def render():
         gaps = gaps.sort_values("Store $ (period)", ascending=False).reset_index(drop=True)
 
         t_score, t_sku, t_store, t_promo, t_geo = st.tabs(
-            ["Scorecard", "SKU Performance", "Store Performance", "Promo", "Geography"])
+            ["Scorecard", "SKU Performance", "Store Performance", "Price & Promo", "Geography"])
 
         # ══ SCORECARD ════════════════════════════════════════════════════════
         with t_score:
             st.markdown(f'<div class="sec-hdr">{scope} · Latest {weeks} Weeks vs Year Ago</div>',
                         unsafe_allow_html=True)
-            st.markdown('<div class="kpi-row">', unsafe_allow_html=True)
+            g_d, g_s, g_v = _pct(dollars, dollars_ya), _pct(n_stores, n_stores_ya), _pct(dpsw, dpsw_ya)
+            if not pd.isna(g_d) and not pd.isna(g_s) and not pd.isna(g_v):
+                driver = ("mostly from more dollars per store" if abs(g_v) > abs(g_s)
+                          else "mostly from store count")
+                st.markdown(
+                    f'<div class="takeaway"><b>{scope}</b> dollars are '
+                    f'<b>{"up" if g_d >= 0 else "down"} {abs(g_d):.1f}%</b> vs a year ago over the '
+                    f'latest {weeks} weeks, {driver} ({g_v:+.1f}% per selling store, '
+                    f'{g_s:+.1f}% stores selling).</div>', unsafe_allow_html=True)
             k1, k2, k3, k4 = st.columns(4)
             k1.markdown(_card("Dollars", f"${dollars:,.0f}", _delta_html(_pct(dollars, dollars_ya)),
                               f"${dollars_ya:,.0f} a year ago"), unsafe_allow_html=True)
@@ -240,12 +260,10 @@ def render():
             k4.markdown(_card("$ / Store / Week", f"${dpsw:,.2f}",
                               _delta_html(_pct(dpsw, dpsw_ya)),
                               f"${dpsw_ya:,.2f} a year ago"), unsafe_allow_html=True)
-            st.markdown('</div>', unsafe_allow_html=True)
 
-            g_d, g_s, g_v = _pct(dollars, dollars_ya), _pct(n_stores, n_stores_ya), _pct(dpsw, dpsw_ya)
             if not pd.isna(g_d) and not pd.isna(g_s):
                 st.markdown(
-                    f'<div class="broker-card" style="border-top-color:{C_YELLOW}">'
+                    f'<div class="broker-card" style="border-top-color:{C_BRAND};margin-top:16px">'
                     f'<div class="broker-name">Where the change is coming from</div>'
                     f'<div class="broker-row"><span class="broker-key">Dollars vs year ago</span>'
                     f'<span class="broker-val">{g_d:+.1f}%</span></div>'
@@ -259,16 +277,47 @@ def render():
                     f'<span class="broker-val">{promo_share:.1f}%</span></div></div>',
                     unsafe_allow_html=True)
 
-            n_lost, n_decl = int(stores["Lost"].sum()), int(stores["Declining"].sum())
-            n_stale = int(stores["No recent scan"].sum())
-            st.markdown(
-                f'<div style="margin:14px 0 4px">'
-                f'<span class="oos-badge">{n_lost} lost stores</span>&nbsp; '
-                f'<span class="warn-badge">{n_decl} declining stores</span>&nbsp; '
-                f'<span class="warn-badge">{n_stale} stores with no scan in {STALE_WEEKS}+ wks</span>&nbsp; '
-                f'<span class="promo-badge">{len(gaps)} store / item gaps</span>'
-                f'&nbsp; <span style="font-size:11px;color:#888">details in Store Performance '
-                f'and SKU Performance</span></div>', unsafe_allow_html=True)
+            st.markdown('<div class="sec-hdr">Needs Attention</div>', unsafe_allow_html=True)
+            lost, decl = stores[stores["Lost"]], stores[stores["Declining"]]
+            stale = stores[stores["No recent scan"]]
+            a1, a2, a3, a4 = st.columns(4)
+            a1.markdown(_action(len(lost), "Lost stores",
+                                f"${lost['Dollars_YA'].sum():,.0f} sold a year ago, $0 now", "bad"),
+                        unsafe_allow_html=True)
+            a2.markdown(_action(len(decl), "Declining stores",
+                                f"${-decl['$ chg'].sum():,.0f} below a year ago", "warn"),
+                        unsafe_allow_html=True)
+            a3.markdown(_action(len(stale), f"No scan in {STALE_WEEKS}+ weeks",
+                                f"${stale['Dollars'].sum() / weeks:,.0f} a week before they stopped"
+                                if len(stale) else "every selling store scanned recently", "warn"),
+                        unsafe_allow_html=True)
+            a4.markdown(_action(len(gaps), "Store / item gaps",
+                                f"across {gaps['Store'].nunique():,} stores" if len(gaps)
+                                else "every store sells every core item", "info"),
+                        unsafe_allow_html=True)
+            st.caption("Store lists are in Store Performance (tick the matching box); "
+                       "the gap list is in SKU Performance.")
+
+            # D. biggest movers - where the dollar change is concentrated
+            st.markdown('<div class="sec-hdr">Biggest Store Movers vs Year Ago</div>',
+                        unsafe_allow_html=True)
+            mv_cols = ["Store", "State", "Dollars", "Dollars_YA", "$ chg"]
+            mv_cfg = {"Store": st.column_config.TextColumn(width=250), "Dollars": USD,
+                      "Dollars_YA": st.column_config.NumberColumn("Dollars YA", format="dollar"),
+                      "$ chg": st.column_config.NumberColumn("$ change", format="dollar")}
+            m1, m2 = st.columns(2)
+            with m1:
+                st.markdown('<div class="kpi-lbl" style="text-align:left">Largest gains</div>',
+                            unsafe_allow_html=True)
+                st.dataframe(_whole(stores.nlargest(5, "$ chg")[mv_cols],
+                                    ["Dollars", "Dollars_YA", "$ chg"]),
+                             width="stretch", hide_index=True, column_config=mv_cfg)
+            with m2:
+                st.markdown('<div class="kpi-lbl" style="text-align:left">Largest declines</div>',
+                            unsafe_allow_html=True)
+                st.dataframe(_whole(stores.nsmallest(5, "$ chg")[mv_cols],
+                                    ["Dollars", "Dollars_YA", "$ chg"]),
+                             width="stretch", hide_index=True, column_config=mv_cfg)
 
             st.markdown('<div class="sec-hdr">Weekly Trend</div>', unsafe_allow_html=True)
             trend = (wk.groupby("Week")
@@ -282,13 +331,13 @@ def render():
             with c1:
                 _plot(_layout(go.Figure(go.Bar(
                     x=trend["Week"], y=trend["Dollars"],
-                    marker_color=np.where(in_period, C_DARK, "#BDBDBD"),
+                    marker_color=np.where(in_period, C_BRAND, "#BDBDBD"),
                     hovertemplate="<b>%{x|%b %d}</b><br>$%{y:,.0f}<extra></extra>")),
                     money=True, title="Dollars by Week"))
             with c2:
                 _plot(_layout(go.Figure(go.Bar(
                     x=trend["Week"], y=trend["Stores"],
-                    marker_color=np.where(in_period, C_GREEN, "#BDBDBD"),
+                    marker_color=np.where(in_period, C_DARK, "#BDBDBD"),
                     hovertemplate="<b>%{x|%b %d}</b><br>%{y:,.0f} stores<extra></extra>")),
                     title="Stores Selling by Week"))
             with c3:
@@ -313,6 +362,8 @@ def render():
             sku["Stores"] = sku["SKU"].map(sku_stores).fillna(0).astype(int)
             sku["vs YA %"] = np.where(sku["Dollars_YA"] > 0,
                                       (sku["Dollars"] / sku["Dollars_YA"] - 1) * 100, np.nan)
+            sku["$ chg"] = sku["Dollars"] - sku["Dollars_YA"]
+            sku["% of $"] = sku["Dollars"] / dollars * 100 if dollars else 0.0
             sku["% of stores"] = sku["Stores"] / n_stores * 100 if n_stores else 0.0
             sku["$/store/wk"] = np.where(sku["Stores"] > 0,
                                          sku["Dollars"] / sku["Stores"].clip(lower=1) / weeks, 0)
@@ -324,13 +375,15 @@ def render():
             sku = sku[(sku["Dollars"] > 0) | (sku["Dollars_YA"] > 0)].sort_values(
                 "Dollars", ascending=False)
             st.dataframe(
-                _whole(sku[["SKU", "Dollars", "vs YA %", "Units", "Stores", "% of stores",
-                            "$/store/wk", "Avg price", "Promo price", "% units on promo"]],
-                       ["Dollars", "Units"]),
+                _whole(sku[["SKU", "Dollars", "% of $", "$ chg", "vs YA %", "Units", "Stores",
+                            "% of stores", "$/store/wk", "Avg price", "Promo price",
+                            "% units on promo"]], ["Dollars", "$ chg", "Units"]),
                 width="stretch", hide_index=True,
                 column_config={
                     "SKU": st.column_config.TextColumn("Item", width=210),
                     "Dollars": USD, "vs YA %": PCT, "Units": NUM,
+                    "% of $": st.column_config.NumberColumn("% of dollars", format="%.0f%%"),
+                    "$ chg": st.column_config.NumberColumn("$ change vs YA", format="dollar"),
                     "Stores": st.column_config.NumberColumn("Stores selling", format="localized"),
                     "% of stores": st.column_config.ProgressColumn(
                         "% of stores selling", format="%.0f%%", min_value=0, max_value=100),
@@ -399,19 +452,26 @@ def render():
                 f'<span class="warn-badge">{int(stores["Declining"].sum())} declining</span>&nbsp; '
                 f'<span class="warn-badge">{int(stores["No recent scan"].sum())} no recent scan</span>&nbsp; '
                 f'<span class="promo-badge">{int(stores["Missing items"].sum())} missing items</span>'
-                f'&nbsp; <span style="font-size:11px;color:#888">of {len(stores):,} stores · '
+                f'&nbsp; <span style="font-size:14px;color:#555">of {len(stores):,} stores · '
                 f'showing {len(disp):,}</span>', unsafe_allow_html=True)
 
+            ranked = stores["Dollars"].sort_values(ascending=False)
+            top_n = max(1, round(len(ranked) * 0.2))
+            if dollars:
+                st.caption(f"The top 20% of stores ({top_n:,}) account for "
+                           f"{ranked.head(top_n).sum() / dollars:.0%} of dollars in this period.")
             items_lbl = f"Items selling (of {len(core)} core)"
             view = _whole(disp[["Store", "City", "State", "Retailer", "Dollars", "Dollars_YA",
-                                "vs YA %", "Units", "$/wk", "Core items", "Wks since scan",
-                                "Flags"]], ["Dollars", "Dollars_YA", "Units", "$/wk"])
+                                "$ chg", "vs YA %", "Units", "$/wk", "Core items",
+                                "Wks since scan", "Flags"]],
+                          ["Dollars", "Dollars_YA", "$ chg", "Units", "$/wk"])
             st.dataframe(
                 view, width="stretch", height=480, hide_index=True,
                 column_config={
                     "Store": st.column_config.TextColumn(width=250),
                     "State": st.column_config.TextColumn(width=60),
                     "Dollars": USD, "vs YA %": PCT, "Units": NUM, "$/wk": USD,
+                    "$ chg": st.column_config.NumberColumn("$ change", format="dollar"),
                     "Dollars_YA": st.column_config.NumberColumn("Dollars YA", format="dollar"),
                     "Core items": st.column_config.NumberColumn(items_lbl),
                     "Flags": st.column_config.TextColumn(width=200)})
@@ -530,12 +590,12 @@ def render():
             geo = geo.sort_values("Dollars", ascending=False)
             top = geo.head(15).iloc[::-1]
             fig = go.Figure(go.Bar(
-                x=top["Dollars"], y=top["State"], orientation="h", marker_color=C_DARK,
+                x=top["Dollars"], y=top["State"], orientation="h", marker_color=C_BRAND,
                 hovertemplate="<b>%{y}</b><br>$%{x:,.0f}<extra></extra>"))
             fig.update_layout(plot_bgcolor=C_WHITE, paper_bgcolor=C_WHITE, height=380,
                               margin=dict(l=0, r=0, t=10, b=0),
                               xaxis=dict(showgrid=False, tickformat="$,.0f"),
-                              yaxis=dict(showgrid=False, tickfont=dict(size=12)))
+                              yaxis=dict(showgrid=False, tickfont=dict(size=13)))
             gc1, gc2 = st.columns([1, 1.7])
             with gc1:
                 _plot(fig)
