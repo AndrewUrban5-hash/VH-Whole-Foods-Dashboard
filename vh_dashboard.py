@@ -78,16 +78,17 @@ st.markdown(f"""
   /* flat KPI strip: one band, thin dividers, no boxes */
   .strip {{ display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); background:{C_WHITE};
             border:1px solid {C_MGRAY}; border-radius:4px; padding:16px 0; margin:0 0 14px; }}
-  .strip > div {{ padding:0 22px; border-left:1px solid {C_MGRAY}; container-type:inline-size; }}
+  .strip > div {{ padding:0 18px; border-left:1px solid {C_MGRAY}; container-type:inline-size;
+                  min-width:0; overflow:hidden; }}
   .strip > div:first-child {{ border-left:none; }}
   .s-lbl {{ font-size:15px; font-weight:600; color:#555; margin-bottom:4px; }}
   .s-num {{ font-size:clamp(20px, 13cqw, 30px); font-weight:800; color:{C_DARK}; line-height:1.2;
             white-space:nowrap; }}
   .s-sub {{ font-size:14px; color:#666; margin-top:4px; }}
-  .s-up  {{ font-size:14px; font-weight:600; color:{C_UP}; }}
-  .s-dn  {{ font-size:14px; font-weight:600; color:{C_RED}; }}
-  .s-pair {{ display:flex; align-items:baseline; gap:10px; margin:2px 0; }}
-  .s-pair .k {{ font-size:14px; color:#555; min-width:68px; }}
+  .s-up  {{ font-size:14px; font-weight:600; color:{C_UP}; white-space:nowrap; }}
+  .s-dn  {{ font-size:14px; font-weight:600; color:{C_RED}; white-space:nowrap; }}
+  .s-pair {{ display:flex; align-items:baseline; flex-wrap:wrap; column-gap:8px; margin:2px 0; }}
+  .s-pair .k {{ font-size:14px; color:#555; min-width:62px; }}
   .s-pair .v {{ font-size:clamp(17px, 9cqw, 22px); font-weight:800; color:{C_DARK}; }}
   .s-foot {{ font-size:14px; color:#555; border-top:1px solid {C_MGRAY}; margin-top:10px;
              padding-top:8px; }}
